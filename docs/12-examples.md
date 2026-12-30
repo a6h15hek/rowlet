@@ -38,9 +38,9 @@ Say "Lexa" first or last. Speak normally, it understands half sentences and a ch
 
 | | |
 |---|---|
-| "Tea in 5 minutes" · "count down from 30" | |
+| "Set a timer for 5 minutes" · "tea in 5 minutes" · "count down from 30" | it rings until you say "Lexa" |
 | "10 more minutes for the tea" | only this one changes |
-| "Switch the AC off in half an hour" | disappears if you do it earlier |
+| "Switch the AC off in half an hour" | it says so first, then it does it. If you do it earlier, it tells you that it cancels the timer |
 | "What timers are running?" · "delete the rice timer" | |
 | "Remind me about the laundry at 6" | it says it then |
 

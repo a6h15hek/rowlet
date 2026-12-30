@@ -48,7 +48,7 @@ The name is found by a small network on the chip itself. **As long as nobody say
 
 ### It knows what you mean
 
-Rowlet remembers one hour: what you said, what it did, what is on, what plays. So you can speak short. It also knows what its timers are for:
+Rowlet remembers one hour: what you said, what it did, what is on, what plays. So you can speak short. A timer rings until you say the name. If it has a task, Rowlet says a sentence first and then does it, and it knows when the task is done already:
 
 <img src="images/timers.gif" width="100%" alt="Three timers: tea, AC off, rice. The tea timer gets ten more minutes. Then somebody switches the AC off with its own remote, and the AC timer disappears because it is not needed any more">
 
@@ -123,7 +123,7 @@ A tiny extension that only touches YouTube. Pause takes less than 10 thousandths
 
 ```bash
 cd tools/bench
-./run.sh                 # shows the 13 scenes
+./run.sh                 # shows the 14 scenes
 ./run.sh 8-memory        # plays one: "louder", "set it to max", "and tomorrow?"
 ```
 

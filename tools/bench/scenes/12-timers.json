@@ -22,6 +22,11 @@
   "text": "Sleeping music comes, boss, and stops in five seconds."
  },
  {
+  "heard": "",
+  "say": 1.6,
+  "text": "The time is over, boss, I stop the music now."
+ },
+ {
   "heard": "Alexa, switch on the home theater.",
   "tools": [
    [
@@ -46,6 +51,11 @@
   "text": "On, boss, and off in 22 seconds."
  },
  {
+  "heard": "",
+  "say": 1.6,
+  "text": "The time is over, boss, I switch the home theatre off now."
+ },
+ {
   "heard": "Lexa, wake me with music in 5 seconds",
   "tools": [
    [
@@ -60,5 +70,10 @@
   ],
   "say": 1.0,
   "text": "I wake you, boss."
+ },
+ {
+  "heard": "",
+  "say": 1.6,
+  "text": "The time is over, boss, I play some old songs now."
  }
 ]

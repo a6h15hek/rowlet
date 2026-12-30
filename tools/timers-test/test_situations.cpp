@@ -50,7 +50,7 @@ int main() {
     ok(12, tm.add(on1, T).ok && !tm.list.empty(), "opposite AC on coexists");
     h.remote_ac_ir(false, 24, 0, 5, T + 60);
     auto rem = tm.reconcile(h, false, false);
-    ok(13, rem.size() == 1 && rem[0].goal == "off", "remote AC off removes unnamed AC off, keeps AC on");
+    ok(13, rem.size() == 1 && rem[0].goal == "off", "remote AC off removes AC off, keeps AC on");
     h.own_ac_ir(true, 25, 0, 5, true, true, T + 120);
     ok(14, h.device("AC").on && h.device("AC").temp == 25, "AC on 25 SURE");
     TimerItem t26; t26.kind = TimerKind::DEVICE; t26.device = "AC"; t26.goal = "26"; t26.end_s = T + 3600;
@@ -66,7 +66,7 @@ int main() {
     ok(17, removed_26, "reaching temp 26 removes AC 26 timer");
   }
 
-  // 18-25: Phone commands, named/alarm immunity, Hindi/English
+  // 18-25: Phone commands, a name does not protect a task, an alarm never goes, Hindi/English
   {
     TimerItem tea; tea.kind = TimerKind::ALARM; tea.name = "Tea"; tea.end_s = T + 1800;
     auto rt = tm.add(tea, T);
@@ -78,7 +78,7 @@ int main() {
     ok(21, tm.reconcile(h, false, false).size() == 1, "phone AC off removes unnamed AC off");
     TimerItem nap; nap.kind = TimerKind::DEVICE; nap.device = "AC"; nap.goal = "off"; nap.name = "Nap"; nap.named = true; nap.end_s = T + 4000;
     tm.add(nap, T + 400);
-    ok(22, tm.reconcile(h, false, false).empty(), "named timer never auto-removed");
+    ok(22, tm.reconcile(h, false, false).size() == 1, "a name does not protect a task that is done");
     TimerItem med; med.kind = TimerKind::ALARM; med.name = "Medicine"; med.end_s = T + 5000;
     tm.add(med, T + 400);
     ok(23, tm.reconcile(h, false, false).empty(), "alarm never auto-removed");

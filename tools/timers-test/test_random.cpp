@@ -19,7 +19,7 @@ int main() {
     bool mac_here = true, mac_plays = false;
     bool real_theatre_on = false;   // ground truth for verifying no wrong toggle when SURE
     std::unordered_set<uint32_t> fired_ids;
-    std::unordered_set<uint32_t> protected_ids; // alarms, reminders, named timers
+    std::unordered_set<uint32_t> protected_ids; // alarms and reminders
 
     // 12 random events across each day
     for (int step = 0; step < 12; step++) {
@@ -45,7 +45,7 @@ int main() {
         it.end_s = t + 60 + (rng() % 20000);
         tm.add(it, t);
       } else if (ev == 2) {
-        // Add named device timer (protected!)
+        // Add a device timer with a name (a name does not protect a task)
         TimerItem it;
         it.kind = TimerKind::DEVICE;
         it.device = "AC";
@@ -53,8 +53,7 @@ int main() {
         it.name = "Nap" + std::to_string(step);
         it.named = true;
         it.end_s = t + 60 + (rng() % 20000);
-        auto r = tm.add(it, t);
-        if (r.ok) protected_ids.insert(r.id);
+        tm.add(it, t);
       } else if (ev == 3) {
         // Add Mac stop/play timer
         TimerItem it;
@@ -118,19 +117,19 @@ int main() {
         }
       }
 
-      // Invariant: reconcile never removes alarms/reminders/named timers
+      // Invariant: reconcile never removes alarms and reminders
       auto rem = tm.reconcile(h, mac_here, mac_plays);
       total_reconciled += rem.size();
       for (const auto &r : rem) {
-        if (r.kind == TimerKind::ALARM || r.kind == TimerKind::REMINDER || r.named || protected_ids.count(r.id)) {
+        if (r.kind == TimerKind::ALARM || r.kind == TimerKind::REMINDER || protected_ids.count(r.id)) {
           fprintf(stderr, "INVARIANT BROKEN: protected timer removed by reconcile (day %d, id %u)\n", day, r.id);
           return 1;
         }
       }
 
-      // Invariant: no unnamed device timer stays when its goal is already reached (SURE/PROBABLY)
+      // Invariant: no task stays when it is done already (SURE/PROBABLY)
       for (const auto &it : tm.list) {
-        if (it.named || it.kind != TimerKind::DEVICE) continue;
+        if (it.kind != TimerKind::DEVICE) continue;
         const HomeDevice *d = h.find(it.device);
         if (!d || d->sure < Sure::PROBABLY) continue;
         const std::string gk = Timers::goal_key(it);

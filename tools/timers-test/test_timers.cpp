@@ -53,7 +53,7 @@ int main() {
   check(a3.ok && !a3.replaced, "opposite goal AC on stands side by side");
   check(tm.list.size() == 2, "both AC off and AC on coexist");
 
-  // Named timer & alarm NEVER removed by reconcile
+  // An alarm is NEVER removed by reconcile. A task goes when it is done already, also if it has a name
   TimerItem named_ac; named_ac.kind = TimerKind::DEVICE; named_ac.device = "AC"; named_ac.goal = "off"; named_ac.name = "Nap"; named_ac.named = true; named_ac.end_s = t + 2400;
   tm.add(named_ac, t);
   TimerItem alarm; alarm.kind = TimerKind::ALARM; alarm.name = "Milk"; alarm.end_s = t + 600;
@@ -68,13 +68,13 @@ int main() {
   auto ring = tm.cancel(0, "", "", false, al.id);
   check(ring.ok && ring.id == al.id, "ringing timer stopped first");
 
-  // Goal reached earlier: AC turned off via remote -> unnamed AC off AND AC to 26 go; named Nap stays!
+  // Goal reached earlier: AC turned off via remote -> AC off, the named one ("Nap") and AC to 26 go; AC on stays
   h.remote_ac_ir(false, 24, 0, 5, t + 100);
   auto rem = tm.reconcile(h, false, false);
-  check(rem.size() == 2, "unnamed AC off and AC 26 removed when AC turns off");
+  check(rem.size() == 3, "AC off, Nap and AC 26 removed when AC turns off");
   bool has_nap = false, has_ac_on = false;
   for (auto &x : tm.list) { if (x.name == "Nap") has_nap = true; if (x.goal == "on") has_ac_on = true; }
-  check(has_nap && has_ac_on, "named Nap timer and AC on timer preserved");
+  check(!has_nap && has_ac_on, "a name does not protect a task, AC on timer preserved");
 
   // AC off timer NOT removed when state is NOT_SURE
   TimerItem ac_off3; ac_off3.kind = TimerKind::DEVICE; ac_off3.device = "AC"; ac_off3.goal = "off"; ac_off3.end_s = t + 5000;
@@ -96,6 +96,30 @@ int main() {
   auto due = tm2.pop_due(boot_t);
   check(due.size() == 1 && due[0].name == "Pills", "Pills still fires (<=10m late)");
   check(tm2.pop_due(boot_t + 1).empty(), "never fires twice");
+
+  // 30 December: "set a timer for 1 minute" came as a timer for a device without a device. It paused the music instead of ringing
+  {
+    Timers a; Home r; TimerItem p; p.kind = TimerKind::DEVICE; p.set_s = t; p.end_s = t + 60;
+    a.add(p, t); p.kind = TimerKind::MAC; p.end_s = t + 300; a.add(p, t); p.kind = TimerKind::DEVICE; p.device = "ROWLET"; p.end_s = t + 90; a.add(p, t);
+    check(a.list.size() == 3, "three plain timers stand side by side");
+    for (auto &x : a.list) check(x.kind == TimerKind::ALARM && x.device.empty(), "without a task it is only a timer, and it rings");
+    check(Timers::display_name(a.list[0]) == "Timer 1 min" && Timers::span(5400) == "1 h 30 min" && Timers::span(45) == "45 s", "the name says how long it was");
+    Timers b; b.unpack("4\n1\t2\t0\t" + std::to_string(t + 60) + "\t" + std::to_string(t) + "\t0\t\t\t\t\t\t\n");
+    check(b.list.size() == 1 && b.list[0].kind == TimerKind::ALARM, "one that an older program has saved wrongly rings too");
+  }
+  // "AC off at six", said while the AC is off, is for later: it stays until the AC was on and went off again
+  {
+    Timers a; Home r; r.remote_ac_ir(false, 24, 0, 5, t); TimerItem p; p.kind = TimerKind::DEVICE; p.device = "AC"; p.goal = "off"; p.end_s = t + 9000;
+    a.add(p, t, &r); check(a.reconcile(r, false, false).empty() && a.list.size() == 1, "said for later: it stays while the AC is off");
+    r.remote_ac_ir(true, 24, 0, 5, t + 60); check(a.reconcile(r, false, false).empty(), "the AC is on: there is something to do");
+    Timers c; c.unpack(a.pack()); r.remote_ac_ir(false, 24, 0, 5, t + 120);
+    check(c.reconcile(r, false, false).size() == 1 && c.list.empty(), "now somebody has done it, also after a restart");
+  }
+  // two temperatures are two timers
+  {
+    Timers a; Home r; TimerItem p; p.kind = TimerKind::DEVICE; p.device = "AC"; p.goal = "24"; p.end_s = t + 3600; a.add(p, t); p.goal = "27"; p.end_s = t + 7200; a.add(p, t); check(a.list.size() == 2, "24 in one hour and 27 in two hours");
+    p.goal = "27"; p.end_s = t + 9000; check(a.add(p, t).replaced && a.list.size() == 2, "the same temperature again replaces the older one");
+  }
 
   printf("timers.h tests: ALL PASSED\n");
   return 0;

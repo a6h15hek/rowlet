@@ -1,0 +1,7 @@
+[{"heard": "", "tools": [["set_timer", {"seconds": 5, "kind": "device"}]], "say": 1.0, "text": "Done, a timer for five seconds."},
+ {"heard": "", "tools": [["set_timer", {"seconds": 4, "device": "AC", "goal": "off", "label": "AC off"}]], "say": 1.0, "text": "Done, AC off in four seconds."},
+ {"heard": "", "tools": [["set_ac", {"power": "off"}]], "say": 1.6, "text": "The time is over, I switch the AC off now."},
+ {"heard": "", "tools": [["set_timer", {"minutes": 1, "device": "AC", "goal": "off", "label": "AC off"}]], "say": 1.0, "text": "Done."},
+ {"heard": "", "say": 1.6, "text": "The AC is off already, so I cancel its timer."},
+ {"heard": "", "tools": [["set_timer", {"seconds": 3, "remind": true, "label": "drink water"}]], "say": 1.0, "text": "OK."},
+ {"heard": "", "say": 1.6, "text": "It is time to drink some water."}]

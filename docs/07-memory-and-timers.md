@@ -36,10 +36,15 @@ It costs no time, because the line for the next talk opens right after the last 
 | Rule | |
 |---|---|
 | Many at once | up to 32. Each has a number, a name, a time and a reason |
-| Four kinds | an alarm, a reminder that is spoken, a task for a device, a task for the Mac |
+| Four kinds | only a timer, a reminder that is spoken, a task for a device, a task for the Mac |
+| Only a timer: it rings | like an alarm, until you say the name or press the button, for three minutes at most. Always loud enough, also if its voice is set low. Music on the Mac gets quiet meanwhile |
+| A task: it says so first | a small bell and a sentence: "The time is over, I switch the AC off now." Two seconds later it does it. Enough time for "Lexa, leave it on" |
+| A reminder: a sentence | a small bell, then the reminder. If nobody says anything, once more after 30 seconds |
 | Each by itself | "10 more minutes for the tea", "rename it", "delete the rice timer" |
 | They last | saved through a restart and a power cut. Up to 10 minutes too late they still run, later they are reported as missed |
-| They know their goal | the AC is off already, by voice, remote or phone? Then "AC off in 30 minutes" disappears. Alarms and named timers never disappear by themselves |
+| They know their goal | the AC is off already, by voice, remote or phone? Then "AC off in 30 minutes" is not needed any more. Rowlet cancels it and tells you: "The AC is off already, so I cancel its timer." Timers without a task never disappear by themselves |
+| "Off" for later stays | "AC off at six", said while the AC is still off, waits until it was on |
+| Quiet at night | between 23:00 and 7:00, when nobody has talked with it for half an hour, it says its sentences quietly. A timer that rings stays loud |
 | It does not guess | "stop the timer" with two running ones: it asks which one |
 
 ## What is on?
@@ -64,6 +69,7 @@ Infrared goes one way, so nobody tells Rowlet if a device obeyed. It puts togeth
 |---|---|
 | Short sentences with the real models, in 8 situations | 37 of 37, and 40 of 41 |
 | [64 situations from real life](../tools/timers-test/SITUATIONS.md) with timers and devices | 64 of 64 |
-| 100,000 made-up days: 1.2 million events, 241,878 timers rang | none twice, none lost. 29,489 disappeared because their goal was reached |
+| 100,000 made-up days: 1.2 million events, 226,373 timers came to their end | none twice, none lost. 55,901 were cancelled because their task was done already |
+| Does its own bell sound like its name? 640 seconds of ringing, computed through the same echo remover and both networks | never |
 
-Try it: `tools/bench/run.sh 8-memory` and `tools/timers-test/run.sh`.
+Try it: `tools/bench/run.sh 8-memory`, `tools/bench/run.sh 14-bell-and-sentence` and `tools/timers-test/run.sh`.

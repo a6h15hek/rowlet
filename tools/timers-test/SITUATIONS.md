@@ -16,7 +16,7 @@ Every line is checked by `test_situations.cpp`. Run it with `./run.sh`. "THEATRE
 | 10 | 07:20 | AC on 24 (SURE) | "AC off in 1 hour" | Adds DEVICE AC:OFF timer |
 | 11 | 07:25 | AC on 24 (SURE) | "Actually AC off in 30 minutes" | Replaces old AC:OFF timer and says so |
 | 12 | 07:26 | AC on 24 (SURE) | "AC on at 2 pm" | Opposite goal AC:ON stands side by side with AC:OFF |
-| 13 | 07:30 | AC on 24 (SURE) | Uses LG remote to turn AC OFF | AC OFF SURE (REMOTE_IR); unnamed AC:OFF removed silently, AC:ON stays |
+| 13 | 07:30 | AC on 24 (SURE) | Uses LG remote to turn AC OFF | AC OFF SURE (REMOTE_IR); AC:OFF removed, and the person is told. AC:ON stays |
 | 14 | 07:35 | AC off (SURE) | "AC on 25" | AC ON 25 SURE |
 | 15 | 07:36 | AC on 25 (SURE) | "AC to 26 in 1 hour" | Adds AC:26 timer |
 | 16 | 07:40 | AC on 25 (SURE) | Turns AC off with LG remote | AC:26 removed (no longer makes sense: do not switch AC on) |
@@ -24,11 +24,11 @@ Every line is checked by `test_situations.cpp`. Run it with `./run.sh`. "THEATRE
 | 18 | 08:00 | AC on 24 (SURE) | Phone sets `timer add\|1800\|Tea` | Old phone form still works; named ALARM added |
 | 19 | 08:05 | AC on 24 (SURE) | Phone sets `timer add\|3600\|\|AC\|off` | New phone form adds DEVICE AC:OFF |
 | 20 | 08:10 | AC on 24 (SURE) | Phone edits Tea: `{"delta_s":300,"name":"Green tea"}` | Edits only Tea timer |
-| 21 | 08:12 | AC on 24 (SURE) | Phone switches AC OFF | AC OFF SURE; unnamed AC:OFF removed |
-| 22 | 08:15 | AC off (SURE) | Named timer "Nap" with device AC off | Named timer is NEVER auto-removed when AC is off |
+| 21 | 08:12 | AC on 24 (SURE) | Phone switches AC OFF | AC OFF SURE; AC:OFF removed |
+| 22 | 08:15 | AC off (SURE) | Timer "Nap" for AC off, but the AC is off already | A name does not protect a task that is done: removed, and the person is told |
 | 23 | 08:20 | All off | Alarm "Medicine" set for 09:00 | Alarm is NEVER auto-removed by device changes |
 | 24 | 08:30 | AC off (SURE) | "AC band kar do 1 ghante mein" (Hindi/English) | Adds AC:OFF (replaced if duplicate) |
-| 25 | 08:35 | AC on 24 (SURE) | "AC band" right after setting timer | Turns AC off and removes unnamed AC:OFF |
+| 25 | 08:35 | AC on 24 (SURE) | "AC band" right after setting timer | Turns AC off and removes AC:OFF |
 | 26 | 08:40 | AC on 24 (SURE) | AC beeps, NO IR seen | AC becomes NOT_SURE (AC_BEEP_UNKNOWN) |
 | 27 | 08:42 | AC NOT_SURE | AC:OFF timer exists during unknown beep | Must NOT auto-remove timer when state is NOT_SURE |
 | 28 | 08:45 | AC NOT_SURE | "Is the AC on?" | Answers honestly: not sure (I heard a beep without seeing a remote) |
@@ -44,7 +44,7 @@ Every line is checked by `test_situations.cpp`. Run it with `./run.sh`. "THEATRE
 | 38 | 09:30 | boAt PROBABLY ON | Mac connects by Bluetooth to boAt | boAt upgraded to SURE ON (MAC_BT) |
 | 39 | 09:35 | boAt SURE ON | "Switch boAt on" again | Does NOT press toggle (already ON) |
 | 40 | 09:40 | boAt SURE ON | User sets "boAt off in 1 hour" | Adds THEATRE:OFF timer |
-| 41 | 09:45 | boAt SURE ON | User turns boAt off with remote (seen) | boAt PROBABLY OFF; unnamed THEATRE:OFF removed |
+| 41 | 09:45 | boAt SURE ON | User turns boAt off with remote (seen) | boAt PROBABLY OFF; THEATRE:OFF removed |
 | 42 | 09:50 | boAt PROBABLY OFF | Mac loses Bluetooth connection while awake | boAt PROBABLY OFF (MAC_BT) |
 | 43 | 09:55 | boAt SURE ON | Mac goes to sleep (offline, NOT gone) | Does NOT falsely mark boAt off |
 | 44 | 10:00 | boAt UNKNOWN | Remote toggle seen from unknown | boAt stays NOT_SURE (cannot know direction of toggle) |

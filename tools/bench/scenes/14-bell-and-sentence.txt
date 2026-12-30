@@ -1,0 +1,29 @@
+wait 9
+# 1 only a timer, but the model calls it a timer for a device. It must ring, until somebody presses the button (or says the name)
+say Set a timer for 5 seconds
+idle 12
+wait 8
+state
+press
+wait 6
+# 2 the AC runs. At the end of its timer Rowlet says a sentence first, and the model must not switch anything in it
+lg 0885
+wait 1
+say Switch the AC off in 4 seconds
+idle 12
+wait 14
+state
+# 3 the AC runs again, and somebody switches it off with its own remote before the timer is over
+lg 0885
+wait 1
+say Switch the AC off in one minute
+idle 12
+wait 1
+lg C005
+wait 8
+state
+# 4 a reminder
+say Remind me to drink water in 3 seconds
+idle 12
+wait 9
+state

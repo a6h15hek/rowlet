@@ -23,9 +23,9 @@ namespace rowlet {
 
 static const char *const TAG = "rowlet";
 static const Note CHIRP[] = {{1319, 70, 45}, {1760, 110, 45}}, HELLO[] = {{784, 90, 40}, {988, 90, 40}, {1319, 90, 40}, {1568, 180, 40}}, FALL[] = {{988, 110, 40}, {740, 170, 40}}, TICK[] = {{2093, 45, 35}}, GOT[] = {{1568, 60, 45}, {2093, 120, 45}};
-static const Note ALARM[] = {{1319, 130, 80}, {1568, 130, 80}, {2093, 200, 80}, {0, 140, 0}, {1319, 130, 80}, {1568, 130, 80}, {2093, 200, 80}, {0, 700, 0}};
+static const Note ALARM[] = {{1319, 130, 80}, {1568, 130, 80}, {2093, 200, 80}, {0, 140, 0}, {1319, 130, 80}, {1568, 130, 80}, {2093, 200, 80}, {0, 700, 0}}, BELL[] = {{1319, 380, 60}, {1047, 620, 60}};      // BELL: before it says something by itself
 template<int N> static void play(Sound &s, const Note (&n)[N], int times = 1) { s.play(n, N, times); }
-void signal(Sound &s, char which) { switch (which) { case 'c': play(s, CHIRP); break; case 'h': play(s, HELLO); break; case 'f': play(s, FALL); break; case 't': play(s, TICK); break; case 'g': play(s, GOT); break; case 'a': play(s, ALARM, 30); break; } }
+void signal(Sound &s, char which) { switch (which) { case 'c': play(s, CHIRP); break; case 'h': play(s, HELLO); break; case 'f': play(s, FALL); break; case 't': play(s, TICK); break; case 'g': play(s, GOT); break; case 'a': play(s, ALARM, 30); break; case 'b': play(s, BELL); break; } }
 
 // the last lines of the notes stay in a small memory that a restart does not clear. So Rowlet can tell afterwards what happened before it
 static constexpr uint32_t KEPT_SIZE = 3400, KEPT_MARK = 0x524F574C; static RTC_NOINIT_ATTR struct { uint32_t mark, n; char text[KEPT_SIZE]; } kept;
@@ -112,6 +112,7 @@ void Rowlet::called(bool last) {                                                
   Event q{NAME, sound_.heard, top - sound_.ears.quiet}; if (!sound_.making_sound()) { const auto b = talk_before_.look(NAME_LONG, JOIN, SPLIT, MOST); if (b.spoken >= 350) q.back = (mac_.plays && mac_.here()) || b.from + 100 >= MOST ? std::min(b.from, NAME_LONG + SONG) : b.from; }      // music and the television never stop: that is no sentence, only the last seconds can be words for me
   auto wait = [&](bool weak) { float v = 0; for (uint32_t i = 1; i < 45; i++) v = std::max(v, (float) levels_[(t - i) & 255]); maybe_top_ = v; maybe_low_ = 0; maybe_ = q; maybe_last_ = last; maybe_weak_ = weak; maybe_at_ = now_ms() | 1; };      // how loud the name itself was, without the sentence before it
   if (trial()) log_("trial: ear %d, %.0f dB louder than the room, %u ms of speech up to it, pause before it %d ms", last ? 2 : 1, q.clear, (unsigned) q.back, best * 10);
+  if (ringing_ && !trial()) { maybe_at_ = 0; maybe_weak_ = false; if (now_ms() - name_at_ > 1500) { name_at_ = now_ms(); q.back = 0; q.last = 0; xQueueSend(events_, &q, 0); } return; }      // a timer rings: the name stops it, whichever ear heard it, and without any other condition
   if (last) {                                                                 // the second ear finds many words, so it counts only if a sentence ran up to the name and it is quiet afterwards. When the first ear was quicker, nothing is left to do
     if (mac_.plays && mac_.here()) {                                          // while music plays, every hit of the second ear goes the weak way: no face, no sound, music stays loud, Gemini decides. At most 1 in 8 s and 20 in an hour
       if (!q.back || maybe_at_ || now_ms() - name_at_ <= 1800 || phase_ != REST || sound_.making_sound()) return;
@@ -218,7 +219,8 @@ void Rowlet::sense_(uint32_t t, const esphome::ESPTime &n) {
 bool Rowlet::night_() { auto n = time_(); return n.is_valid() && (n.hour >= 23 || n.hour < 7); }
 esphome::ESPTime Rowlet::time_() { return clock_ ? clock_->now() : esphome::ESPTime{}; }
 void Rowlet::volume_now_() {                                                   // louder when the room is loud (the fan), quieter at night in a quiet room
-  const int p = quiet_test_ || hushed_ ? 0 : volume_; const float noise = sound_.ears.quiet; float db = -28 + 0.275f * p + std::max(0.0f, std::min(6.0f, (noise - 55) * 0.4f)) - (night_() && noise < 58 ? 5 : 0);
+  const bool rings = ringing_; const int p = quiet_test_ || (hushed_ && !rings) ? 0 : rings ? std::max(volume_, 75) : whisper_ ? std::min(volume_, 45) : volume_; const float noise = sound_.ears.quiet;      // a timer rings loud, also when its voice is set low
+  float db = -28 + 0.275f * p + std::max(0.0f, std::min(6.0f, (noise - 55) * 0.4f)) - (night_() && noise < 58 && !rings ? 5 : 0);
   if (chat_) db = std::min(db, -5.0f);                                            // in a real talk it speaks a little quieter. Louder than this its own voice fills its microphones (118 dB at full volume with the fan on), and it could not hear you when you speak into it
   sound_.top = p <= 0 ? 0.0f : powf(10, std::min(-0.5f, db) / 20); sound_.push = db > -0.5f ? std::min(1.6f, powf(10, (db + 0.5f) / 20)) : 1.0f;
 }
@@ -265,10 +267,8 @@ void Rowlet::clockwork_() {
     std::lock_guard<std::mutex> l(m_);
     auto due_list = timers_.pop_due(s_now);
     if (!due_list.empty()) {
-      due = true; over = due_list[0]; label = Timers::display_name(over);
-      for (size_t i = 1; i < due_list.size(); i++) {
-        if (due_list[i].kind == TimerKind::DEVICE || due_list[i].kind == TimerKind::MAC) dues_.push_back(due_list[i]);
-        else { due_list[i].fired = false; timers_.list.push_back(due_list[i]); }
+      for (auto &d : due_list) {                                               // only a timer: it rings. A task or a reminder: the brain says a sentence first, and then does it
+        if (d.kind != TimerKind::ALARM) dues_.push_back(d); else if (!due) { due = true; over = d; label = d.name; } else { d.fired = false; timers_.list.push_back(d); }
       }
     }
     if (!timers_.list.empty()) {
@@ -297,19 +297,16 @@ void Rowlet::clockwork_() {
     if (t - logged_at_ > 3600000) { log_text_.clear(); before_.clear(); kept.n = 0; } else if (t > 3600000) { size_t i = 0; while (i < log_text_.size() && (!isdigit((unsigned char) log_text_[i]) || strtof(log_text_.c_str() + i, nullptr) < t / 1000.0f - 3600)) { const size_t e = log_text_.find('\n', i); if (e == std::string::npos) { i = log_text_.size(); break; } i = e + 1; } log_text_.erase(0, i); }
   }
   if (tick) signal(sound_, 't');                                               // the last seconds: big numbers and ticks
-  if (due && (over.kind == TimerKind::DEVICE || over.kind == TimerKind::MAC)) {
-    log_("the time is over: %s %s", over.device.c_str(), over.goal.c_str());
-    happened_("timer", "the time was over for: " + Timers::display_name(over));
-    std::lock_guard<std::mutex> l(m_); dues_.push_back(over);
-    due = false;
-  }
   if (due) {
-    happened_("timer", "the timer \"" + label + "\" rang");
-    for (auto &c : label) c = toupper((unsigned char) c);
-    note_(label.empty() ? "TIME IS OVER" : label); log_("timer is over: %s", label.c_str());
-    ringing_ = true; ringing_id_ = over.id; ring_since_ = t; if (phase_ == REST) mood_(RING); signal(sound_, 'a');
+    std::string what; { std::lock_guard<std::mutex> l(m_); rang_ = what = over.name.empty() ? "the timer for " + (over.set_s && over.end_s > over.set_s ? Timers::span(over.end_s - over.set_s) : std::string("now")) : "the timer \"" + over.name + "\""; }
+    happened_("timer", what + " was over, and it rang"); for (auto &c : label) c = toupper((unsigned char) c);
+    note_(label.empty() ? "TIME IS OVER" : label); log_("%s is over: it rings", what.c_str());
+    ringing_id_ = over.id; ring_since_ = t; rang_at_ = 0; ringing_ = true; volume_now_();
   }
-  if (ringing_ && t - ring_since_ > 60000) { ringing_ = false; ringing_id_ = 0; sound_.stop_notes(); note_(""); if (phase_ == REST) mood_(IDLE); }
+  if (ringing_) {                                                              // until somebody says the name, presses the button, or three minutes are over
+    if (t - ring_since_ > RING_MS) { stop_ring_("three minutes are over"); rang_at_ = 0; happened_("timer", "it rang for three minutes, and nobody stopped it"); }
+    else { if (!sound_.ringing()) signal(sound_, 'a'); std::lock_guard<std::mutex> l(m_); if (phase_ == REST && pet_.mood != RING) pet_.set(RING, t); }      // something else made a sound in between: it goes on
+  }
 }
 
 void Rowlet::save_timers_if_dirty_() {

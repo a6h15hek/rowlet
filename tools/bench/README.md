@@ -22,6 +22,7 @@ Runs the real program from [`firmware/components/rowlet`](../../firmware/compone
 | `11-numbers` | "volume to 30", "louder by 10": exactly this number, whatever the model makes of it |
 | `12-timers` | music that stops by itself, the home theatre off after some time, an alarm with music |
 | `13-on-off-connect` | on, still off, play there, off, connect again |
+| `14-bell-and-sentence` | a timer that rings until the name stops it, a sentence before a task is done, a timer that is cancelled because somebody did its task, a reminder |
 
 A scene is two files: the `.txt` says what happens in the room, the `.json` what the pretend Google answers.
 

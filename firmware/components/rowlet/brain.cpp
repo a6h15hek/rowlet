@@ -18,6 +18,7 @@ static std::string low(std::string s) { for (auto &c : s) c = tolower((unsigned 
 static std::string bare(const std::string &s) { std::string o; for (unsigned char c : s) if (isalnum(c) || c > 127) o += (char) tolower(c); return o; }
 static bool name_in(const std::string &heard);
 static bool has(const std::string &s, const char *w) { return s.find(w) != std::string::npos; }
+static bool has_any(const std::string &s, std::initializer_list<const char *> w) { for (auto i : w) if (has(s, i)) return true; return false; }
 static std::string result(const std::string &s) { return "{\"result\":" + Json::quote(s) + "}"; }
 static std::string trouble(const std::string &s) { return "{\"error\":" + Json::quote(s) + "}"; }
 static std::string url(const std::string &s) { std::string o; char b[4]; for (unsigned char c : s) if (isalnum(c) || c == '-' || c == '.') o += (char) c; else { snprintf(b, sizeof(b), "%%%02X", c); o += b; } return o; }
@@ -63,7 +64,8 @@ bool Rowlet::wish_soon_(const std::string &cmd, const std::string &arg, uint32_t
 bool Rowlet::give_(const std::shared_ptr<Wish> &w) { auto *p = new std::shared_ptr<Wish>(w); if (xQueueSend(wishes_, &p, 0) == pdTRUE) return true; delete p; return false; }
 /// does one wish. Runs in the brain, so nothing else uses the lights and the line to Google at the same time
 void Rowlet::wish_(Wish &w) {
-  log_("the phone: %s %s", w.cmd.c_str(), w.arg.substr(0, 120).c_str()); hushed_ = w.hush; volume_now_(); auto take = [&](const std::string &r) { Json j(r.data(), r.data() + r.size()); w.ok = !j["error"]; w.reply = j[w.ok ? "result" : "error"].text(); }; const std::string &a = w.arg; Json j(a.data(), a.data() + a.size());
+  log_("the phone: %s %s", w.cmd.c_str(), w.arg.substr(0, 120).c_str()); hushed_ = w.hush; volume_now_(); auto take = [&](const std::string &r) { Json j(r.data(), r.data() + r.size()); w.ok = !j["error"]; w.reply = j[w.ok ? "result" : "error"].text(); for (const char *x : {". Say ", " Say the name"}) if (const size_t i = w.reply.find(x); i != std::string::npos) w.reply.resize(i); };      // hints for Google are nothing for the phone
+  const std::string &a = w.arg; Json j(a.data(), a.data() + a.size());
   if (w.cmd == "say" || w.cmd == "tell") { said_last_.clear(); test_text_ = a; wish_next_ = true; mac_hush_ = false; converse_({TEXT, sound_.heard}); wish_next_ = false; w.reply = said_last_; w.ok = !said_last_.empty(); if (!w.ok) w.reply = online_ ? "Google did not answer" : "Rowlet has no internet"; }
   else if (w.cmd == "ac") {                                                    // {"on":true,"temp":24,"mode":"cool","fan":"auto"}, every part may be missing
     std::string q; auto add = [&](const std::string &n, const std::string &v) { q += (q.empty() ? "\"" : ",\"") + n + "\":" + v; }; if (Json v = j["on"]) add("power", v.yes() ? "\"on\"" : "\"off\""); const bool off = j["on"] && !j["on"].yes();
@@ -113,7 +115,7 @@ void Rowlet::wish_(Wish &w) {
   else if (w.cmd == "press") { button(false); w.ok = true; } else if (w.cmd == "silent") { quiet_test_ = a == "1"; w.ok = true; } else if (w.cmd == "ping") { w.ok = true; w.reply = "pong"; }
   else if (w.cmd == "restart") { restart_at_ = (now_ms() + 1500) | 1; w.ok = true; w.reply = "Rowlet restarts now"; }
   else w.reply = "I do not know this command: " + w.cmd;
-  if (w.hush && !sound_.speaking()) sound_.stop_notes(); hushed_ = false; volume_now_();
+  if (w.hush && !sound_.speaking() && !ringing_) sound_.stop_notes(); hushed_ = false; volume_now_();
 }
 
 /// the person chooses the model that answers, or "auto": then Rowlet takes the quickest one that has not reached its limit
@@ -155,7 +157,7 @@ void Rowlet::mend_(Turn &t) {
 
 // ---------------------------------------------------------------------------------------------------- one talk
 void Rowlet::converse_(Event e) {
-  if (ringing_) { ringing_ = false; sound_.stop_notes(); note_(""); if (e.what == BUTTON || e.what == WHISTLE) return; }
+  if (ringing_ && !e.weak && e.what != TEXT) { stop_ring_("somebody called"); if (e.what == BUTTON || e.what == WHISTLE) { person_at_ = now_ms(); return; } }
   if (e.what == TEACH) { teach_(); return; }
   if (e.what == AIM) { aim_(aim_next_.exchange(0)); return; }
   if (e.what == PRESS) { const size_t a = test_text_.find('|'), b = test_text_.find('|', a + 1); if (a != std::string::npos && b != std::string::npos) { const size_t c = test_text_.find('|', b + 1); const int n = atoi(test_text_.c_str() + b + 1), g = c == std::string::npos ? 0 : atoi(test_text_.c_str() + c + 1), old = step_gap_; if (g) step_gap_ = g; const int i = find_(test_text_.substr(0, a), test_text_.substr(a + 1, b - a - 1)); if (i >= 0) { const bool ok = n < 0 ? send_(i, 1, -n) : send_(i, n); log_("test: %d times, gap %d: %s", n, (int) step_gap_, ok ? "sent" : "not sent"); } step_gap_ = old; } test_text_.clear(); return; }
@@ -164,9 +166,9 @@ void Rowlet::converse_(Event e) {
   if (key_.empty()) { if (e.weak) return; log_("no key yet"); note_("KEY IS MISSING"); feel_(CONFUSED, 3000); signal(sound_, 'f'); vTaskDelay(pdMS_TO_TICKS(3000)); note_(""); return; }
   if (!online_) { if (e.weak) return; feel_(SAD, 2500); signal(sound_, 'f'); return; }
   for (bool again = true; again;) {
-    again = false; Turn t; t.what = e.what; t.weak = e.weak != 0; weak_turn_ = t.weak; t.t_name = now_ms(); if (!t.weak) sound_.hush();
+    again = false; Turn t; t.what = e.what; t.weak = e.weak != 0; weak_turn_ = t.weak; t.t_name = now_ms(); if (!t.weak) sound_.hush(); if (e.what == TEXT) { t.tell = tell_next_; tell_next_ = false; } if (!t.weak && (e.what != TEXT || wish_next_)) { person_at_ = now_ms(); if (e.what != TEXT) stop_ring_("somebody called"); }
     // a call with the name: what was said since a second before belongs to it, so that nothing of "Lexa, turn on ..." is lost
-    t.from = t.pos = e.pos - (e.what == NAME ? 17600 : e.what == AGAIN ? 1600 : 0); bool asked = e.what != NAME; uint32_t goes_on = 0;
+    t.from = t.pos = e.pos - (e.what == NAME ? 17600 : e.what == AGAIN ? 1600 : 0); bool asked = e.what != NAME || (rang_at_ && (int32_t) (now_ms() - rang_at_) < 300); uint32_t goes_on = 0; t.bell = asked && e.what == NAME;      // asked: nobody has to be asked "yes?". Also not somebody who only wanted to stop the bell of a timer
     if (e.what == NAME && e.back) {                                            // "play some music, Lexa": the sentence before the name goes along. Not what Rowlet said itself, and not the wish before this one
       uint32_t from = e.pos - e.back * 16 - 4000; for (const uint32_t edge : {own_pos_.load(), end_pos_.load()}) if ((int32_t) (edge - from) > 0 && (int32_t) (e.pos - edge) > 0) from = edge;
       if ((int32_t) (t.from - from) > 4800) { t.from = t.pos = from; t.before = (e.pos - from) / 16; }
@@ -286,12 +288,37 @@ bool Rowlet::greet_(const Model &m) {
 /// how the devices are called when somebody speaks about them
 static std::string nice(const std::string &d) { return d == "THEATRE" ? "home theatre" : d == "MAC" ? "Mac" : d == "ROWLET" ? "own voice" : d == "AC" ? "AC" : low(d); }
 
+static std::string capital(std::string s) { if (!s.empty()) s[0] = toupper((unsigned char) s[0]); return s; }
+/// music that should end
+static bool stops_music(const TimerItem &t) { return t.kind == TimerKind::MAC && (t.goal.empty() ? t.wish != "on" : has_any(low(t.goal), {"pause", "stop", "off", "quiet", "mute"})); }
+/// the power of a device: 1 on, 0 off, -1: the timer is for something else
+static int power_wish(const TimerItem &t) {
+  const std::string g = low(t.goal); if (t.wish == "off" || has(g, "off") || g == "stop") return 0; if (g == "on" || g == "start" || has(g, "switch on") || has(g, "turn on") || g == "power on") return 1;
+  return g.empty() || g == "power" ? t.wish == "on" ? 1 : 0 : -1;
+}
+/// what the AC should do at the end of a timer, for climate_: "off", "24", "cool 24", "dry", "fan 3". Empty: not understood
+static std::string ac_wish(const TimerItem &t) {
+  const int p = power_wish(t); if (p >= 0) return p ? "{\"power\":\"on\"}" : "{\"power\":\"off\"}"; const std::string g = low(t.goal); std::string q; auto add = [&](const std::string &x) { q += (q.empty() ? "" : ",") + x; };
+  for (size_t i = 0; i < g.size(); i++) if (isdigit((unsigned char) g[i])) { const int n = atoi(g.c_str() + i); if (n >= 16 && n <= 30) add("\"temperature\":" + std::to_string(n)); else if (n >= 1 && n <= 5 && has(g, "fan")) add("\"fan\":\"" + std::to_string(n) + "\""); while (i < g.size() && isdigit((unsigned char) g[i])) i++; }
+  if (has(g, "dry")) add("\"mode\":\"dry\""); else if (has(g, "fan only")) add("\"mode\":\"fan only\""); else if (has(g, "cool")) add("\"mode\":\"cool\""); if (has(g, "auto")) add("\"fan\":\"auto\""); return q.empty() ? "" : "{" + q + "}";
+}
+/// what a timer does at its end, in words that fit after "I": "switch the AC off", "stop the music"
+static std::string task_of(const TimerItem &t) {
+  const int p = power_wish(t); int want = 0; if (t.kind == TimerKind::MAC) return stops_music(t) ? "stop the music" : has_any(low(t.goal), {"play", "open", "show", "search"}) ? t.goal : "start the music";
+  if (t.kind != TimerKind::DEVICE) return "ring"; if (Timers::is_temp_goal(t, want)) return "set the AC to " + std::to_string(want) + " degrees"; if (p >= 0 && (t.device == "AC" || t.device == "THEATRE")) return "switch the " + nice(t.device) + (p ? " on" : " off");
+  return t.device == "AC" ? "set the AC to " + t.goal : "press " + t.goal + " on the " + nice(t.device);
+}
+/// the same very short, for the display: "AC OFF"
+static std::string task_short(const TimerItem &t) { const int p = power_wish(t); return t.kind == TimerKind::MAC ? stops_music(t) ? "MUSIC OFF" : "MUSIC ON" : t.device + " " + (p >= 0 ? p ? "ON" : "OFF" : t.goal); }
+
 static std::string percent_of(const Device &d) { return std::to_string((int) lround(100.0 * d.level / std::max(1, d.steps))); }
 
 /// everything that is true now, and what happened in the last hour
 std::string Rowlet::now_text_() {
   std::string r; r.reserve(7000); r = "\nRIGHT NOW\n- "; const uint32_t s = now_s_(); auto n = time_(); if (n.is_valid()) r += "It is " + n.strftime("%A, %d %B %Y, about %H:%M") + " (for the exact time call get_time). "; r += "Home is in " + place_ + "."; if (!people_.empty()) r += " " + people_;
   if (!call_me_.empty()) r += "\n- Call the person \"" + call_me_ + "\". Say it in almost every answer, mostly at the start: \"OK " + call_me_ + ", ...\", \"Sure " + call_me_ + "\", \"Done " + call_me_ + "\". This is important to them.";
+  if (next_) r += "\n- A timer is just over, and in a second your program does this by itself: " + task_of(next_due_) + ". If the person does not want it, call cancel_timer at once, before you speak.";
+  if (rang_at_ && (int32_t) (now_ms() - rang_at_) < 60000) { std::lock_guard<std::mutex> l(m_); r += "\n- " + capital(rang_) + " rang until a moment ago. The person has stopped it by calling you: it is off, and nothing is left to do. If they say only your name (it may be written wrongly, like Lecon), call the action stop. If they say stop, okay, thanks, or that you can close the timer: say only OK, without an action."; }
   if (mac_.here() && find_("THEATRE", "power") >= 0) r += std::string("\n- The home theatre and the Mac are ") + (mac_.theatre ? "connected by Bluetooth" : start_wait_ || connect_soon_ ? "just connecting, this takes some seconds" : "not connected with each other now") + ".";
   if (const std::string o = mac_.open(); !o.empty()) r += "\n- Open on the Mac at this moment: " + o; if (const std::string w = mac_.paused(); !w.empty()) r += "\n- On the Mac a song waits, paused: " + w + ". \"Play the music\" and \"go on\" mean this one.";
   r += std::string("\n- The Mac: ") + (!mac_.known() ? "not connected yet" : !mac_.here() ? "offline at this moment" : mac_.plays ? "online. It plays music from YouTube now" + (mac_.title().empty() ? "" : ": \"" + mac_.title() + "\"") + (mac_.theatre ? ", and the sound comes out of the home theatre" : ", and the sound comes out of the Mac itself") : "online, the Rowlet app runs on it. It plays nothing now"); r += "\n- Learned buttons: " + buttons_text_() + "\n";
@@ -336,7 +363,7 @@ std::string Rowlet::wish_of_(const Turn &t) {
 
 /// was the name really said? Google writes it as Alexa, Lexus, Leksa ... Without it, and with a longer sentence, somebody talked to somebody else
 /// is the name really in the text, in one of the ways that Google writes it?
-static bool name_in(const std::string &heard) { const std::string s = low(heard); for (const char *w : {"lexa", "leksa", "lexus", "lexi", "alex", "alek", "laksa", "luxa", "lexo", "lexe", "l'ex", "l\u2019ex", "elex", "lecsa", "legsa", "lex,", "lex.", "\u0932\u0947\u0915", "\u0932\u0948\u0915", "\u090f\u0932\u0947", "\u0905\u0932\u0947"}) if (has(s, w)) return true; return false; }
+static bool name_in(const std::string &heard) { const std::string s = low(heard); for (const char *w : {"lexa", "leksa", "lexus", "lexi", "alex", "alek", "laksa", "luxa", "lexo", "lexe", "l'ex", "l\u2019ex", "elex", "lecsa", "legsa", "lektion", "lex,", "lex.", "\u0932\u0947\u0915", "\u0932\u0948\u0915", "\u090f\u0932\u0947", "\u0905\u0932\u0947"}) if (has(s, w)) return true; return false; }
 /// the second ear also takes other words for the name. While music plays, the words of a song would be a wish for Rowlet, perhaps in the middle of the night. So then the name has to stand in the text
 bool Rowlet::only_a_song_(const Turn &t) const { return t.tail && t.what == NAME && !t.heard.empty() && (mac_.plays || foreign(t.heard)) && !name_in(t.heard); }
 bool Rowlet::named_(const std::string &heard, bool whole) {
@@ -366,7 +393,7 @@ int Rowlet::message_(Turn &t) {
     if (c["interrupted"].yes()) sound_.hush();
     if (Json x = c["inputTranscription"]["text"]) {
       t.heard += x.text();
-      if (t.weak && name_in(t.heard)) { t.weak = false; weak_turn_ = false; if (mac_.plays && mac_.here()) { mac_.hint("~quiet"); softened_ = true; } phase_ = WAITING; mood_(THINK); feel_(NOTICE, 320); log_("weak hit confirmed: '%s'", t.heard.c_str()); }
+      if (t.weak && name_in(t.heard)) { t.weak = false; weak_turn_ = false; person_at_ = now_ms(); stop_ring_("somebody called"); if (mac_.plays && mac_.here()) { mac_.hint("~quiet"); softened_ = true; } phase_ = WAITING; mood_(THINK); feel_(NOTICE, 320); log_("weak hit confirmed: '%s'", t.heard.c_str()); }
     }
     if (t.what != TEXT && !t.before && !t.sound && foreign(t.heard)) { log_("only noise: '%s'", t.heard.c_str()); if (!t.weak) feel_(CURIOUS, 1200); line_.close(); ready_ = false; return -1; }
     if (Json x = c["outputTranscription"]["text"]; x && t.sent) t.said += x.text();      // before that it is still the end of an answer that was interrupted
@@ -376,7 +403,8 @@ int Rowlet::message_(Turn &t) {
       if (t.weak) { log_("weak hit, not for me (audio): '%s'", t.heard.c_str()); line_.close(); ready_ = false; return -1; }
       if (t.hush) { t.fresh = true; t.wait_until = 0; if (!t.sound) { t.sound = true; t.t_sound = now_ms(); } continue; }      // the answer goes to the phone as text, nobody has to hear it in the room
       t.fresh = true; t.wait_until = 0; if (!t.sound) {
-        if (t.what == NAME && (only_a_song_(t) || !named_(t.heard, t.before > 0))) { log_("not for me: '%s'", t.heard.c_str()); feel_(CURIOUS, 1500); line_.close(); ready_ = false; return -1; }
+        if (t.what == NAME && !t.t_action && (only_a_song_(t) || !named_(t.heard, t.before > 0))) {      // once it has done something for you, it also says so, even if Google wrote the name wrongly ("Posit Lektion" was "Pause it, Lexa")
+          log_("not for me: '%s'", t.heard.c_str()); feel_(CURIOUS, 1500); line_.close(); ready_ = false; return -1; }
         t.sound = true; t.t_sound = now_ms(); t.late = sound_.late; sound_.begin(std::min<uint32_t>(1000, (talk_model_ ? talk_model_->uneven : 300) + 70)); sound_.stop_notes(); log_("first sound, %d ms after it was sent", (int) (t.t_sound - t.t_sent));
       }
       t.t_piece = now_ms(); t.uneven = std::max(t.uneven, (int) (now_ms() - t.t_sound) - (int) (t.numbers / 24));                      // how much later this piece comes than it is needed
@@ -390,10 +418,14 @@ int Rowlet::message_(Turn &t) {
   }
   if (Json c = m["toolCall"]["functionCalls"]) {
     if (t.weak) {
-      if (name_in(t.heard)) { t.weak = false; weak_turn_ = false; if (mac_.plays && mac_.here()) { mac_.hint("~quiet"); softened_ = true; } phase_ = WAITING; mood_(THINK); feel_(NOTICE, 320); log_("weak hit confirmed (action): '%s'", t.heard.c_str()); }
+      if (name_in(t.heard)) { t.weak = false; weak_turn_ = false; person_at_ = now_ms(); stop_ring_("somebody called"); if (mac_.plays && mac_.here()) { mac_.hint("~quiet"); softened_ = true; } phase_ = WAITING; mood_(THINK); feel_(NOTICE, 320); log_("weak hit confirmed (action): '%s'", t.heard.c_str()); }
       else { log_("weak hit, not for me (action): '%s'", t.heard.c_str()); line_.close(); ready_ = false; return -1; }
     }
     if (only_a_song_(t)) { log_("not for me, only a song: '%s'", t.heard.c_str()); line_.close(); ready_ = false; return -1; }
+    if (t.tell) {                                                              // it says something by itself (a timer is over): the sentence must not switch anything, the program does that
+      std::string a; for (Json f = c.first(); f; f = c.next(f)) { log_("no action in this sentence: %s", f["name"].text().c_str()); a += std::string(a.empty() ? "" : ",") + "{\"id\":" + (f["id"] ? f["id"].raw() : std::string("\"\"")) + ",\"name\":" + Json::quote(f["name"].text()) + ",\"response\":" + result("not needed: your program does it by itself. Only say the sentence now") + "}"; }
+      line_.say("{\"toolResponse\":{\"functionResponses\":[" + a + "]}}"); t.more = true; t.fresh = false; t.wait_until = 0; if (m["goAway"]) t.leave = true; return 0;
+    }
     std::string a; bool quiet = false; if (!t.t_action) t.t_action = now_ms();
     for (Json f = c.first(); f; f = c.next(f)) {
       const std::string name = f["name"].text(); log_("action %s %s", name.c_str(), f["args"].raw().c_str()); const std::string call = call_of(name, f["args"].raw()); const bool asks = name.rfind("get_", 0) == 0 || name == "look_up" || name == "think_hard", twice = !asks && std::find(t.calls.begin(), t.calls.end(), call) != t.calls.end();
@@ -481,11 +513,6 @@ std::string Rowlet::climate_(const Json &a) {
   { std::lock_guard<std::mutex> l(m_); home_.own_ac_ir(ac_.on, ac_.temperature, ac_.mode, ac_.fan, beeped, ac_beeps_ * 2 > ac_shots_ / 2, now_s_()); home_dirty_ = true; }
   const std::string rec = reconcile_timers_(true);
   climate_keep_(); if (!ac_.on) return result("the AC is off" + rec); return result("the AC is on: " + std::to_string(ac_.temperature) + " degrees, mode " + LgAc::mode_name(ac_.mode) + ", fan " + LgAc::fan_name(ac_.fan) + (ac_.up_down >= 0 ? std::string(", swing up and down ") + (ac_.up_down ? "on" : "off") : "") + (ac_.sideways >= 0 ? std::string(", swing sideways ") + (ac_.sideways ? "on" : "off") : "") + rec);
-}
-/// a timer that presses a button: runs in the loop, so it does not wait
-void Rowlet::later_(const TimerItem &t) {
-  auto *q = new Shot; const std::string d = low(t.device), b = low(t.goal); if (ac_.kind && d == "ac") { const LgAc before = ac_; const int n = atoi(b.c_str()); if (has(b, "off")) ac_.on = false; else { if (n >= 16 && n <= 30 && !ac_.on) { delete q; return; } ac_.on = true; if (n >= 16 && n <= 30) ac_.temperature = n; } const uint16_t c = ac_.command(); q->code = LgAc::light(c, ac_.kind); q->times = 3; q->gap = 450; climate_shown_(before, c); climate_keep_(); }
-  else { const int i = find_(t.device, t.goal); if (i < 0) { delete q; return; } std::lock_guard<std::mutex> l(m_); for (int16_t k : buttons_[i].code) q->code.push_back(k * 2); q->device = buttons_[i].device; q->shows = buttons_[i].shows; } if (xQueueSend(sends_, &q, 0) != pdTRUE) delete q;
 }
 std::string Rowlet::press_(const std::string &device, const std::string &name, int times) {
   const int i = find_(device, name); if (i < 0) return trouble("this button is not learned yet. Learned: " + buttons_text_()); times = std::max(1, std::min(20, times)); { std::lock_guard<std::mutex> l(m_); pet_.set(SEND, now_ms()); } const std::string dev = buttons_[i].device, b = buttons_[i].name, n = nice(dev);
@@ -615,16 +642,20 @@ std::string Rowlet::timer_(const Json &a, const std::string &words) {
   item.count = a["count"].yes();
   item.end_s = s_now + (uint32_t) std::max(1.0, s);
   item.set_s = s_now;
-  if (a["kind"]) item.kind = timer_kind_parse(a["kind"].text());
-  else if (!item.device.empty()) item.kind = Timers::norm_device(item.device) == "MAC" ? TimerKind::MAC : TimerKind::DEVICE;
-  else item.kind = TimerKind::ALARM;
-  if (item.kind == TimerKind::MAC && mac_.here() && mac_.plays) item.saw_active = true;
+  // only a timer, or a task at its end? What decides is whether there is a device and something to do, not what Google calls it
+  std::string dev = Timers::norm_device(item.device); const TimerKind called = a["kind"] ? timer_kind_parse(a["kind"].text()) : TimerKind::ALARM; const std::string g = low(item.goal);
+  if (dev.empty() && !g.empty() && (called == TimerKind::MAC || has_any(g, {"music", "song", "play", "youtube"}))) dev = "MAC";
+  if (!dev.empty() && dev != "AC" && dev != "THEATRE" && dev != "MAC" && find_(dev, item.goal) < 0) { if (!g.empty()) return trouble("I have no button for that: " + item.device + " " + item.goal + ". Learned: " + buttons_text_()); dev.clear(); }
+  if (!dev.empty() && g.empty() && item.wish.empty()) return trouble("what should happen with the " + nice(dev) + " at the end? Call set_timer again with goal: off, on" + (dev == "AC" ? ", or a temperature like 24" : dev == "MAC" ? ", pause the music, or play the music" : "") + ". If it is only a timer, leave device out");
+  if (dev.empty()) item.goal.clear(), item.wish.clear();
+  item.device = dev; item.kind = dev == "MAC" ? TimerKind::MAC : !dev.empty() ? TimerKind::DEVICE : a["remind"].yes() || called == TimerKind::REMINDER ? TimerKind::REMINDER : TimerKind::ALARM;
+  if (item.kind == TimerKind::REMINDER && item.name.empty()) { item.name = !item.why.empty() ? item.why : a["goal"].text(); if (item.name.empty()) item.kind = TimerKind::ALARM; }
 
   TimerChange res;
   std::string summary;
   {
     std::lock_guard<std::mutex> l(m_);
-    res = timers_.add(std::move(item), s_now);
+    res = timers_.add(std::move(item), s_now, &home_, mac_.here(), music_());
     summary = timers_text_();
   }
   if (!res.ok) return trouble(res.message);
@@ -695,19 +726,22 @@ std::string Rowlet::set_device_state_(const Json &a) {
   return result("understood, I noted that the " + nice(dev) + " is " + (on ? "on" : "off") + rec);
 }
 
-std::string Rowlet::reconcile_timers_(bool announce) {
+/// Somebody did the task before its timer was over (the AC went off by its remote control): then the timer goes too, and the person is told.
+/// in_answer: the text goes into an answer that the person hears anyway. Else Rowlet says it by itself, as soon as nobody talks
+std::string Rowlet::reconcile_timers_(bool in_answer) {
   std::vector<TimerItem> removed;
   {
     std::lock_guard<std::mutex> l(m_);
-    removed = timers_.reconcile(home_, mac_.here(), mac_.plays);
+    removed = timers_.reconcile(home_, mac_.here(), music_());
   }
   if (removed.empty()) return "";
-  std::string note;
+  std::string note; const uint32_t s = now_s_();
   for (const auto &t : removed) {
-    const std::string nm = Timers::display_name(t);
-    log_("removed timer because its goal is already reached or no longer makes sense: %s", nm.c_str());
-    happened_("timer", "removed timer \"" + nm + "\" because its goal was already reached or no longer made sense");
-    if (announce) note += (note.empty() ? ". Also removed the timer for " : ", and ") + nm;
+    const std::string to = task_of(t), left = t.end_s > s ? Timers::span(t.end_s - s) : "", now = state_of_(t);
+    log_("%s, so its timer is cancelled: %s", now.c_str(), to.c_str());
+    happened_("timer", now + " before its timer was over, so you cancelled the timer that would " + to);
+    if (in_answer && !alone_) note += ". And its timer (\"" + to + "\"" + (left.empty() ? "" : ", " + left + " were left") + ") is not needed any more: you have cancelled it now. Say that too";
+    else tell_soon_(capital(now) + " already, before its timer was over (" + to + (left.empty() ? "" : ", " + left + " were left") + "). So you cancel this timer now. Tell the person that, like: \"" + capital(now) + " already, " + (call_me_.empty() ? "" : call_me_ + ", ") + "so I cancel its timer.\"");
   }
   save_timers_if_dirty_();
   return note;
@@ -745,7 +779,6 @@ std::string Rowlet::think_(const std::string &question) {
 
 // ---------------------------------------------------------------------------------------------------- the Mac
 /// gives a wish to the helper on the Mac. It answers at once that it has it; the work itself takes some seconds
-static bool has_any(const std::string &s, std::initializer_list<const char *> w) { for (auto i : w) if (has(s, i)) return true; return false; }
 std::string Rowlet::ask_mac_(std::string task, const std::string &speaker, bool theatre_goes_on) {
   if (task.empty()) return trouble("what should the Mac do?"); const bool loud = low(task).rfind("volume", 0) == 0 || has(low(task), "mute"), theatre = has(low(speaker), "theat");
   const bool one = by_mac_(); if (loud && theatre && !one) {                      // the Mac is not connected with it: the loudness goes by infrared
@@ -776,50 +809,69 @@ std::string Rowlet::ask_mac_(std::string task, const std::string &speaker, bool 
 }
 /// the Mac asks for a button of the home theatre while it connects
 void Rowlet::mac_press_(const std::string &device, const std::string &button) { log_("the Mac wants: %s %s", device.c_str(), button.c_str()); press_(device, button, 1); if (device == "THEATRE" && button == "power") { start_wait_ = true; start_at_ = 0; } }      // the Mac sets the loudness when it is connected: 38 presses now would only disturb the home theatre
-/// a timer is over that is for the Mac ("music off in 20 minutes", "wake me with music") or for the power of the home theatre
+// ---------------------------------------------------------------------------------------------------- timers at their end
+/// how it is now, in words: "the AC is off"
+std::string Rowlet::state_of_(const TimerItem &t) {
+  if (t.kind == TimerKind::MAC) return "the music is off"; std::lock_guard<std::mutex> l(m_); const HomeDevice *d = home_.find(t.device); if (!d) return "it is done"; int want = 0;
+  return "the " + nice(t.device) + (d->source == Source::SOUND_ROOM ? " seems to be " : " is ") + (!d->on ? "off" : Timers::is_temp_goal(t, want) ? "at " + std::to_string(d->temp) + " degrees" : "on");
+}
+/// Rowlet says something by itself: a small bell, then one sentence. Only the brain calls it, while nobody talks and nothing rings.
+/// The sentence can never switch anything: actions are refused in it (see message_). Without internet there is only the bell, and the display
+void Rowlet::tell_(const std::string &what) {
+  log_("it says by itself: %s", what.c_str()); whisper_ = night_() && now_ms() - person_at_ > 1800000; volume_now_();      // at night, when nobody has talked with it for half an hour, it is quiet
+  const bool soft = mac_.plays && mac_.here(); if (soft) mac_.hint("~quiet"); signal(sound_, 'b'); const uint32_t a = now_ms(); while (sound_.ringing() && now_ms() - a < 1500) vTaskDelay(pdMS_TO_TICKS(20));
+  if (online_ && !key_.empty()) { test_text_ = "This comes from your own program. Nobody said it, and nobody waits for an action. " + what + " Say it in one short, natural sentence and nothing else. Call no action: your program does everything by itself."; tell_next_ = true; converse_({TEXT, sound_.heard}); tell_next_ = false; test_text_.clear(); }
+  whisper_ = false; volume_now_(); if (soft) mac_.hint("~back"); rest_after_(true);
+}
+void Rowlet::tell_soon_(const std::string &what) { std::lock_guard<std::mutex> l(m_); if (tells_.size() < 6) tells_.push_back(what); }
+/// the bell of a timer stops. The timer itself has left the list already when it began to ring
+void Rowlet::stop_ring_(const char *why) { if (!ringing_.exchange(false)) return; sound_.stop_notes(); note_(""); rang_at_ = now_ms() | 1; log_("it does not ring any more: %s", why); if (phase_ == REST) mood_(IDLE); }
+
+/// the time of a task is over ("AC off in one hour"). First Rowlet says so. The task itself follows two seconds later (see work_timers_): enough for "Lexa, leave it on"
 void Rowlet::due_(const TimerItem &t) {
-  const std::string b = low(t.goal), d = low(t.device);
-  if (d == "ac") {
-    int want_temp = 0;
-    if (Timers::is_temp_goal(t, want_temp)) {
-      bool skip = false;
-      {
-        std::lock_guard<std::mutex> l(m_);
-        const HomeDevice *hd = home_.find("AC");
-        if (hd && hd->sure >= Sure::PROBABLY && !hd->on) skip = true;
-      }
-      if (skip) {
-        log_("AC is off, skipping temperature timer %d", want_temp);
-        happened_("timer", "skipped AC to " + std::to_string(want_temp) + " because AC is off");
-        return;
-      }
-      std::string q = "{\"temperature\":" + std::to_string(want_temp) + "}";
-      const std::string r = climate_(Json(q.data(), q.data() + q.size()));
-      happened_("timer", "timer for AC " + std::to_string(want_temp) + ": " + Memory::cut(r, 120));
-    } else {
-      const bool on = t.wish == "on" || (t.wish.empty() && b == "on");
-      std::string q = on ? "{\"power\":\"on\"}" : "{\"power\":\"off\"}";
-      const std::string r = climate_(Json(q.data(), q.data() + q.size()));
-      happened_("timer", "timer for AC " + std::string(on ? "on" : "off") + ": " + Memory::cut(r, 120));
-    }
-    mood_(IDLE); return;
+  const std::string boss = call_me_.empty() ? "" : ", " + call_me_;
+  if (t.kind == TimerKind::REMINDER) {
+    const std::string what = "The person wanted to be reminded at this moment. Of what: \"" + t.name + "\"." + (t.words.empty() ? "" : " Their words were: \"" + t.words + "\".") + " Remind them now."; log_("a reminder: %s", t.name.c_str()); happened_("timer", "you reminded the person: " + t.name);
+    { Gauge g; g.kind = Gauge::WORD; g.name("REMINDER", t.name.c_str()); std::lock_guard<std::mutex> l(m_); pet_.show(g, now_ms(), 8000); } remind_seen_ = person_at_; tell_(what); if (person_at_ == remind_seen_) { remind_ = "Once more, because maybe nobody heard it. " + what; remind_at_ = (now_ms() + 30000) | 1; } return;
   }
-  if (has_any(d, {"theat", "boat", "sound"})) { bool on; { std::lock_guard<std::mutex> l(m_); on = t.wish == "on" || (t.wish.empty() && (b == "on" || (b == "power" && device_("THEATRE").shows != "ON"))); } const std::string pr = power_("THEATRE", on); happened_("timer", "timer for home theatre " + std::string(on ? "on" : "off") + ": " + Memory::cut(pr, 120)); mood_(IDLE); return; }
-  const bool stops = b.empty() || has_any(b, {"pause", "stop", "off", "quiet", "mute"});
-  if (stops && mac_.here() && !mac_.plays) { log_("music already stopped, timer done silently"); return; }
-  const std::string task = stops ? "pause the music" : has_any(b, {"play", "open", "show", "search", "volume"}) ? t.goal : "play some music"; if (mac_.give(task)) { log_("the Mac has it: %s", task.c_str()); still_ = stops; mood_(IDLE); return; }      // still: nobody wants to hear "no music plays" when they are asleep
-  log_("the Mac is offline"); if (stops) return; TimerItem r; r.end_s = now_s_(); r.name = t.name.empty() ? "wake up" : t.name; r.kind = TimerKind::ALARM; std::lock_guard<std::mutex> l(m_); timers_.add(std::move(r), now_s_());      // no music for the alarm: then it rings
+  const std::string to = task_of(t); int done; { std::lock_guard<std::mutex> l(m_); done = Timers::reached(t, home_, mac_.here(), music_()); } log_("the time is over: %s", to.c_str());
+  { Gauge g; g.kind = Gauge::WORD; g.name("TIMER", task_short(t).c_str()); std::lock_guard<std::mutex> l(m_); pet_.show(g, now_ms(), 7000); }
+  if (done == 1) { happened_("timer", "the time was over to " + to + ", but there was nothing to do any more"); tell_("The time of a timer is over (" + to + "), but " + state_of_(t) + " already, so there is nothing to do. The timer is closed."); return; }
+  if (t.kind == TimerKind::MAC && !mac_.here()) {
+    log_("the Mac is offline"); if (stops_music(t)) { happened_("timer", "the time was over to stop the music, but the Mac was offline"); tell_("The time of a timer is over (stop the music), but the Mac is offline, so no music plays there. The timer is closed."); return; }
+    TimerItem r; r.end_s = r.set_s = now_s_(); r.name = t.name.empty() ? "wake up" : t.name; std::lock_guard<std::mutex> l(m_); timers_.add(std::move(r), now_s_()); return;      // no music for the alarm: then it rings
+  }
+  next_due_ = t; next_ = true; next_at_ = 0; tell_("The time of a timer is over. In two seconds your program does this: " + to + ". Tell the person, like: \"The time is over" + boss + ", I " + to + " now.\""); next_at_ = (now_ms() + 2000) | 1;      // if the person said no in the meantime, next_ is false
+}
+/// does what the timer was for
+void Rowlet::do_task_(const TimerItem &t) {
+  const std::string to = task_of(t); std::string r; const int p = power_wish(t); alone_ = true;
+  if (t.kind == TimerKind::MAC) { const std::string task = stops_music(t) ? "pause the music" : has_any(low(t.goal), {"play", "open", "show", "search", "volume"}) ? t.goal : "play some music"; const bool ok = mac_.give(task); if (ok) still_ = stops_music(t); r = ok ? result("the Mac has it") : trouble("the Mac did not take it"); }      // still: its answer is not said as well
+  else if (t.device == "AC") { const std::string q = ac_wish(t); r = q.empty() ? trouble("I do not understand what the AC should do: " + t.goal) : climate_(Json(q.data(), q.data() + q.size())); }
+  else if (t.device == "THEATRE" && p >= 0) r = power_("THEATRE", p == 1); else r = press_(t.device, t.goal, 1);
+  alone_ = false; Json j(r.data(), r.data() + r.size()); const bool bad = (bool) j["error"]; const std::string said = j[bad ? "error" : "result"].text(); log_("%s: %s", to.c_str(), Memory::cut(said, 160).c_str()); mood_(IDLE);
+  happened_("timer", bad ? "the time was over to " + to + ", but it did not work: " + Memory::cut(said, 120) : "the time was over, so you did this: " + to);
+  if (bad || has(said, "did not hear the AC beep")) tell_soon_("The time of a timer was over, and your program tried to " + to + ". It did not work: " + Memory::cut(said, 200) + ". Tell the person.");
+}
+/// everything about timers that needs a voice or takes time. Runs in the brain while nobody talks
+void Rowlet::work_timers_() {
+  // between two songs nothing plays for a moment. Only after 15 seconds the music is really over
+  if (mac_.here()) { const bool p = mac_.plays; if (p != played_) { played_ = p; music_end_ = p ? 0 : now_ms() | 1; if (p) reconcile_timers_(false); } else if (const uint32_t e = music_end_; e && (int32_t) (now_ms() - e) > 15000) { music_end_ = 0; reconcile_timers_(false); } }
+  // while a timer rings, the music on the Mac is low. The Mac makes it loud again by itself after 45 seconds, so it is told again
+  if (ringing_ && mac_.here() && mac_.plays) { if (!low_at_ || (int32_t) (now_ms() - low_at_) > 30000) { mac_.hint("~quiet"); low_at_ = now_ms() | 1; } } else if (low_at_ && !ringing_) { low_at_ = 0; mac_.hint("~back"); }
+  if (next_ && next_at_ && (int32_t) (now_ms() - next_at_) > 0) { next_ = false; do_task_(next_due_); }
+  TimerItem t; std::string say; bool any = false; { std::lock_guard<std::mutex> l(m_); for (size_t i = 0; i < dues_.size() && !any && !next_; i++) if (!ringing_ || dues_[i].kind != TimerKind::REMINDER) { t = dues_[i]; dues_.erase(dues_.begin() + i); any = true; } if (!any && !next_ && !ringing_ && !tells_.empty()) { say = tells_[0]; tells_.erase(tells_.begin()); } }
+  if (any && ringing_) { log_("another timer rings, so this one is done without a word first: %s", task_of(t).c_str()); do_task_(t); tell_soon_("While another timer rang, the time of a second one was over, and your program has done this already: " + task_of(t) + "."); } else if (any) due_(t); else if (!say.empty()) tell_(say);
+  if (const uint32_t r = remind_at_; r && !ringing_ && (int32_t) (now_ms() - r) > 0) { remind_at_ = 0; if (person_at_ == remind_seen_) tell_(remind_); }      // nobody has said anything since: once more
 }
 /// the Mac has finished: music needs no words, anything else is told
 void Rowlet::mac_news_() {
-  { TimerItem t; bool any = false; { std::lock_guard<std::mutex> l(m_); if (!dues_.empty()) { t = dues_[0]; dues_.erase(dues_.begin()); any = true; } } if (any) due_(t); }
-  MacLink::State s; std::string say, dev, but; if (mac_.press(dev, but)) { mac_press_(dev, but); mood_(IDLE); }
+  work_timers_(); MacLink::State s; std::string say, dev, but; if (mac_.press(dev, but)) { mac_press_(dev, but); mood_(IDLE); }
   if (mac_.theatre_new.exchange(false) && (mac_.theatre || mac_.gone)) { { std::lock_guard<std::mutex> l(m_); device_("THEATRE").shows = mac_.theatre ? "ON" : "OFF"; if (mac_.theatre) home_.mac_bt_connected(now_s_()); else if (mac_.here()) home_.mac_bt_lost(now_s_()); home_dirty_ = true; } show_devices_(); reconcile_timers_(false); changed_at_ = now_ms(); stale_ = true; }      // the Mac is connected with it, so it is on for sure. Or the Mac has lost it: then probably off
-  static bool last_mac_plays = false; if (mac_.here() && mac_.plays != last_mac_plays) { last_mac_plays = mac_.plays; reconcile_timers_(false); }
   if (connect_soon_) { connect_soon_ = false; if (!by_mac_() && mac_.give("move the sound [sound: home theatre, starts]")) { log_("the Mac connects with the home theatre"); start_wait_ = true; start_at_ = 0; } }
   if (const uint32_t s = start_at_; s && (int32_t) (now_ms() - s) > 0) { start_loudness_(true); mood_(IDLE); }
   if (off_at_ && (!mac_.plays || (int32_t) (now_ms() - off_at_) > 0)) { off_at_ = 0; { std::lock_guard<std::mutex> l(m_); device_("THEATRE").shows = "ON"; } press_("THEATRE", "power", 1); { std::lock_guard<std::mutex> l(m_); device_("THEATRE").power_at = now_ms() | 1; } mood_(IDLE); }      // the music has stopped, now the home theatre may go off
-  if (!mac_.news(s, say)) return; if (still_ && s >= MacLink::DONE) { still_ = false; say.clear(); } if (start_wait_ && s >= MacLink::DONE) { start_wait_ = false; if (!mac_.theatre) start_at_ = now_ms() | 1; }      // it did not connect: then the loudness goes by infrared
+  if (ringing_ || !mac_.news(s, say)) return; if (still_ && s >= MacLink::DONE) { still_ = false; say.clear(); } if (start_wait_ && s >= MacLink::DONE) { start_wait_ = false; if (!mac_.theatre) start_at_ = now_ms() | 1; }      // it did not connect: then the loudness goes by infrared
   if (s == MacLink::GOT) { log_("the Mac asks: %s", say.c_str()); { Gauge g; g.kind = Gauge::WORD; g.name("MAC", "ASKS YOU"); std::lock_guard<std::mutex> l(m_); pet_.show(g, now_ms(), 6000); pet_.feel(CURIOUS, now_ms(), 2500); } test_text_ = "A window on the Mac asks the person: " + say + "\nTell them in one short sentence to look at the Mac and to click Allow or Don't allow there. You cannot answer it yourself."; converse_({TEXT, sound_.heard}); phase_ = REST; judge_ = false; if (!ringing_) mood_(sound_.muted ? MUTED : online_ ? IDLE : OFFLINE); return; }
   const bool good = s == MacLink::DONE; const std::string did = mac_.did(); happened_("mac " + std::to_string(now_ms()), good && !did.empty() ? "the Mac has done it: " + did : good && say.empty() ? (mac_.plays ? "the Mac plays now" + (mac_.title().empty() ? std::string(" the music") : ": " + mac_.title()) + (mac_.theatre ? ", on the home theatre" : "") : std::string("the Mac has done it")) : std::string(good ? "the Mac has done it: " : "the Mac could not do it: ") + say); log_("the Mac %s: %s", good ? "is done" : "could not do it", say.c_str());
   { Gauge g; g.kind = Gauge::WORD; g.name("MAC", good ? "DONE" : "FAILED"); std::lock_guard<std::mutex> l(m_); pet_.show(g, now_ms(), 4000); pet_.feel(good ? DANCE : SAD, now_ms(), 4000); } if (say.empty()) return;
@@ -897,14 +949,16 @@ std::string Rowlet::act_(const std::string &name, const Json &a, Turn &t) {
   if (name == "edit_timer") return edit_timer_(a);
   if (name == "set_device_state") return set_device_state_(a);
   if (name == "cancel_timer") {
-    TimerChange res; std::string summary; bool stop_ring = false;
+    TimerChange res; std::string summary; const uint32_t id = (uint32_t) std::max(0.0, a["number"].number(0)); const std::string l1 = a["label"].text(), k1 = a["kind"].text(); const bool all = a["all"].yes(), any = !id && l1.empty() && k1.empty() && !all;
+    // the task whose sentence was just said, and that is not done yet: "no, leave it on"
+    if (next_ && (any || id == next_due_.id || (!l1.empty() && has(bare(Timers::display_name(next_due_) + task_of(next_due_)), bare(l1).c_str())))) { next_ = false; log_("the person does not want it: %s", task_of(next_due_).c_str()); happened_("timer", "the person did not want it any more, so you did not " + task_of(next_due_)); return result("it is cancelled: you do not " + task_of(next_due_) + ", everything stays as it is"); }
+    // the one that rings, or that rang until the person said the name
+    if (ringing_ || (rang_at_ && (int32_t) (t.t_name - rang_at_) < 1500 && (int32_t) (now_ms() - rang_at_) < 60000)) { const bool it = any || id == ringing_id_ || (!l1.empty() && has(bare(rang_), bare(l1).c_str())); if (it || all) { stop_ring_("it was cancelled"); rang_at_ = 0; bool more; { std::lock_guard<std::mutex> l(m_); more = !timers_.list.empty(); } if (it || !more) return result("the timer that rang is off now. Say only one or two words"); } }
     {
       std::lock_guard<std::mutex> l(m_);
-      res = timers_.cancel((uint32_t) std::max(0.0, a["number"].number(0)), a["label"].text(), a["kind"].text(), a["all"].yes(), ringing_id_);
-      if (res.ok && ringing_id_ > 0) { bool still = false; for (const auto &q : timers_.list) if (q.id == ringing_id_) still = true; if (!still) { ringing_ = false; ringing_id_ = 0; stop_ring = true; } }
+      res = timers_.cancel(id, l1, k1, all);
       summary = timers_text_();
     }
-    if (stop_ring) { sound_.stop_notes(); note_(""); }
     if (!res.ok) return trouble(res.message);
     save_timers_if_dirty_();
     return result(res.message + ". Timers " + summary);
@@ -920,7 +974,7 @@ std::string Rowlet::act_(const std::string &name, const Json &a, Turn &t) {
   if (name == "talk_mode") { chat_ = a["on"].yes(); cuts_ = 0; return result(chat_ ? "on. Nobody has to say Lexa now" : "off"); }
   if (name == "set_voice") { const std::string v = a["voice"].text(); if (v.empty() || !has(VOICES, v.c_str())) return trouble(std::string("known voices: ") + VOICES); voice_ = v; save_("voice", v); t.leave = true; return result("ready. The new voice comes with the next talk"); }
   if (name == "stop") { t.silent = true; chat_ = false; feel_(HAPPY, 1200); return ""; }
-  if (name == "just_called") { t.silent = t.called = true; return ""; }
+  if (name == "just_called") { t.silent = t.called = true; if (t.bell) t.called = false; return ""; }      // the name alone stopped the bell of a timer: nothing more is meant
   if (name == "not_for_me") { t.silent = true; feel_(CURIOUS, 1500); return ""; }
   return trouble("there is no such action");
 }

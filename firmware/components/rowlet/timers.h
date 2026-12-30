@@ -35,7 +35,7 @@ inline TimerKind timer_kind_parse(const std::string &s) {
 
 struct TimerItem {
   uint32_t id = 0;
-  std::string name;         // optional label given by person (if named==true, never auto-removed)
+  std::string name;         // optional label given by person
   bool named = false;
   TimerKind kind = TimerKind::ALARM;
   std::string device;       // "AC", "THEATRE", "MAC", or ""
@@ -47,7 +47,7 @@ struct TimerItem {
   std::string why;          // optional reason if given
   bool count = false;       // big numbers & ticks in last minute
   bool fired = false;       // safety invariant: never fire twice
-  bool saw_active = false;  // for MAC stop timers: whether music was seen playing
+  bool saw_active = false;  // a task that still had something to do was seen since it was set: the AC was on (for "AC off"), music played (for "music off"). Only then "it is off already" means that somebody did it earlier
 };
 
 struct TimerChange {
@@ -107,7 +107,7 @@ class Timers {
     if (t.wish == "off" || g == "off" || has(g, "switch off") || has(g, "turn off") || g == "power off") return t.device + ":OFF";
     if (t.wish == "on" || g == "on" || has(g, "switch on") || has(g, "turn on") || g == "power on") return t.device + ":ON";
     int n = 0;
-    if (sscanf(g.c_str(), "%d", &n) == 1 && n >= 16 && n <= 30 && t.device == "AC") return "AC:TEMP";
+    if (sscanf(g.c_str(), "%d", &n) == 1 && n >= 16 && n <= 30 && t.device == "AC") return "AC:TEMP:" + std::to_string(n);      // "24 in one hour and 27 in three hours" are two timers
     return t.device + ":" + bare(g);
   }
 
@@ -121,15 +121,48 @@ class Timers {
     return false;
   }
 
+  /// "5 min", "1 h 30 min", "45 s"
+  static std::string span(uint32_t s) {
+    if (s < 60) return std::to_string(s) + " s";
+    const uint32_t m = (s + 5) / 60;
+    if (m < 60) return std::to_string(m) + " min" + (m < 5 && s % 60 > 5 && s % 60 < 55 ? " " + std::to_string(s % 60) + " s" : "");
+    return std::to_string(m / 60) + " h" + (m % 60 ? " " + std::to_string(m % 60) + " min" : "");
+  }
+
+  /// Google sometimes calls a plain timer ("set a timer for 5 minutes") a timer for a device, but names no device and nothing to do.
+  /// On 30 December such a timer did not ring at its end, it paused the music. So: without a task it is a plain timer, and it rings.
+  static void only_a_timer(TimerItem &t) {
+    if (t.kind != TimerKind::DEVICE && t.kind != TimerKind::MAC) return;
+    if (t.device == "MAC" && t.kind == TimerKind::DEVICE) t.kind = TimerKind::MAC;
+    if (!t.goal.empty() || !t.wish.empty()) return;
+    if (!t.device.empty() && !(t.device == "ROWLET" || t.device == "PHONE" || t.device == "TIMER" || t.device == "ALARM" || t.device == "LEXA")) return;
+    t.kind = TimerKind::ALARM; t.device.clear();
+  }
+
+  /// is the task of this timer done already? 1: yes, 0: no, there is still something to do, -1: not known
+  static int reached(const TimerItem &t, const Home &home, bool mac_here, bool mac_plays) {
+    const std::string gk = goal_key(t);
+    if (t.kind == TimerKind::MAC) return gk == "MAC:STOP" && mac_here ? !mac_plays : -1;
+    if (t.kind != TimerKind::DEVICE) return -1;
+    const HomeDevice *d = home.find(t.device); int want = 0;
+    if (!d || d->sure < Sure::PROBABLY) return -1;
+    if (gk == t.device + ":OFF") return !d->on;
+    if (gk == t.device + ":ON") return d->on;
+    if (is_temp_goal(t, want)) return !d->on || (d->sure == Sure::SURE && d->temp == want);      // the AC is off: a new temperature must not switch it on
+    return -1;
+  }
+
   static std::string display_name(const TimerItem &t) {
     if (!t.name.empty()) return t.name;
     if (t.kind == TimerKind::DEVICE) return t.device + " " + t.goal;
     if (t.kind == TimerKind::MAC) return t.goal.empty() ? "Music" : t.goal;
-    return t.kind == TimerKind::REMINDER ? "Reminder" : "Alarm";
+    if (t.kind == TimerKind::REMINDER) return "Reminder";
+    return t.set_s && t.end_s > t.set_s ? "Timer " + span(t.end_s - t.set_s) : "Timer";
   }
 
   /// Add a timer. Replaces an existing timer with the exact same device+goal (opposite goals stay side by side).
-  TimerChange add(TimerItem item, uint32_t now_s) {
+  /// home: how it is in the room now. "AC off in one hour" said while the AC is off is for later: then the timer does not go just because the AC is off
+  TimerChange add(TimerItem item, uint32_t now_s, const Home *home = nullptr, bool mac_here = false, bool mac_plays = false) {
     TimerChange res;
     item.device = norm_device(item.device);
     item.name = clean_field(item.name, 48);
@@ -140,9 +173,11 @@ class Timers {
     if (item.kind == TimerKind::ALARM && !item.device.empty()) {
       item.kind = item.device == "MAC" ? TimerKind::MAC : TimerKind::DEVICE;
     }
+    only_a_timer(item);
     if (!item.name.empty() && !item.named) item.named = true;
     if (item.set_s == 0) item.set_s = now_s;
     item.fired = false;
+    if (home) item.saw_active = reached(item, *home, mac_here, mac_plays) != 1; else if (item.kind == TimerKind::DEVICE) item.saw_active = true;
 
     const std::string gk = item.named ? "" : goal_key(item);
     if (!gk.empty()) {
@@ -206,6 +241,7 @@ class Timers {
       else if (gl == "on") t->wish = "on";
     }
     if (has_why) t->why = clean_field(new_why, 64);
+    only_a_timer(*t);
     sort_();
     dirty = true;
     res.ok = true;
@@ -328,38 +364,15 @@ class Timers {
   }
 
   /// Auto-remove task timers whose goal was reached earlier or no longer makes sense.
-  /// Alarms, reminders, and named timers are NEVER removed by this.
+  /// Alarms and reminders are NEVER removed by this. A name does not protect a task: "the AC timer" goes too when the AC was switched off by hand.
+  /// Only when there was something to do since it was set: "AC off at six" said while the AC is still off stays.
   std::vector<TimerItem> reconcile(const Home &home, bool mac_here, bool mac_plays) {
     std::vector<TimerItem> removed;
     for (size_t i = 0; i < list.size();) {
       TimerItem &t = list[i];
-      // Strictly never remove alarms, reminders, or explicitly named timers.
-      if (t.kind == TimerKind::ALARM || t.kind == TimerKind::REMINDER || t.named) { i++; continue; }
-      bool drop = false;
-      if (t.kind == TimerKind::DEVICE) {
-        const HomeDevice *d = home.find(t.device);
-        if (d && d->sure >= Sure::PROBABLY) {
-          const std::string gk = goal_key(t);
-          int want_temp = 0;
-          if (gk == t.device + ":OFF" && !d->on) drop = true;
-          else if (gk == t.device + ":ON" && d->on) drop = true;
-          else if (is_temp_goal(t, want_temp)) {
-            // AC is off -> do not switch it on later; AC is already at that temp (SURE) -> goal reached
-            if (!d->on) drop = true;
-            else if (d->sure == Sure::SURE && d->temp == want_temp) drop = true;
-          }
-        }
-      } else if (t.kind == TimerKind::MAC) {
-        const std::string gk = goal_key(t);
-        if (gk == "MAC:STOP") {
-          if (mac_here && mac_plays) t.saw_active = true;
-          else if (mac_here && !mac_plays && t.saw_active) drop = true;
-        } else if (gk == "MAC:PLAY") {
-          if (mac_here && mac_plays && !t.saw_active) {
-            // Only drop if it started playing after timer was set? Keep simple: check state transition.
-          }
-        }
-      }
+      const int r = reached(t, home, mac_here, mac_plays);
+      if (r == 0) t.saw_active = true;
+      const bool drop = r == 1 && t.saw_active;
       if (drop) {
         removed.push_back(t);
         list.erase(list.begin() + i);
@@ -396,7 +409,7 @@ class Timers {
     for (const auto &t : list) {
       o += std::to_string(t.id) + "\t" +
            std::to_string((int) t.kind) + "\t" +
-           (t.named ? "1" : "0") + "\t" +
+           std::to_string((t.named ? 1 : 0) + (t.saw_active ? 2 : 0)) + "\t" +
            std::to_string(t.end_s) + "\t" +
            std::to_string(t.set_s) + "\t" +
            (t.count ? "1" : "0") + "\t" +
@@ -429,7 +442,7 @@ class Timers {
         TimerItem t;
         t.id = (uint32_t) strtoul(p[0].c_str(), nullptr, 10);
         t.kind = (TimerKind) std::min(3, std::max(0, atoi(p[1].c_str())));
-        t.named = p[2] == "1";
+        t.named = atoi(p[2].c_str()) & 1; t.saw_active = atoi(p[2].c_str()) & 2;
         t.end_s = (uint32_t) strtoul(p[3].c_str(), nullptr, 10);
         t.set_s = (uint32_t) strtoul(p[4].c_str(), nullptr, 10);
         t.count = p[5] == "1";
@@ -439,6 +452,7 @@ class Timers {
         t.wish = p[9];
         t.words = p[10];
         t.why = p[11];
+        only_a_timer(t);
         if (t.id >= next_id) next_id = t.id + 1;
         list.push_back(std::move(t));
       }

@@ -52,6 +52,10 @@ On a computer the second network found 19 of 25 real sentences, on the device no
 
 Rowlet listens for the beep of the AC to know if a command arrived. Right after its own signal that works very well. But the same check ran all day, and there it took long vowels for beeps: about 110 times in one hour of talk. Each time it was not sure any more if the AC is on. Now it learns the tone and the loudness of this one AC from its own commands. In 90 minutes of talk and noise: no wrong one. **What is good right after a signal is not good all day.**
 
+## The timer that paused the music
+
+"Set a timer for one minute." After one minute there was no bell, and the music stopped. The model had called it a timer *for a device*, but had named no device. The program looked for the device, found none, and took the last thing on its list: the Mac. **Do not let a model choose a label that the program can work out itself.** Now only two things count: is there a device, and is there something to do? If not, it is a timer, and it rings.
+
 ## Two assistants are better than one
 
 Limits run out at the worst moment. Claude and Gemini on the Mac, three voice models in Rowlet: each one takes over when another is used up, and you notice nothing.

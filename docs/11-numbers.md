@@ -72,7 +72,7 @@ Eight situations, for example "music plays on the soundbar". Then a short senten
 | Music wishes sorted right | 82 of 82 |
 | Chrome killed, then music | 16 of 16 |
 | Timers: situations from real life | 64 of 64 |
-| Timers: 100,000 made-up days | 241,878 rang, none twice, none lost |
+| Timers: 100,000 made-up days | 226,373 came to their end, none twice, none lost |
 | Widgets: buttons | 12 of 12 |
 | Over the internet, with strangers | 9 of 9 |
 
@@ -80,7 +80,7 @@ Eight situations, for example "music plays on the soundbar". Then a short senten
 
 | Where | What |
 |---|---|
-| [`tools/bench`](../tools/bench) | the real program with a pretend Google, in 13 scenes. It is built with all checks for memory mistakes |
+| [`tools/bench`](../tools/bench) | the real program with a pretend Google, in 14 scenes. It is built with all checks for memory mistakes |
 | [`tools/timers-test`](../tools/timers-test) | timers and what is on |
 | `mac-app/test/cases.mjs`, `music-wishes.mjs` | the Mac app |
 | `android-app/bridge/test-*.mjs`, `firebase/test-rules.mjs` | signatures, strangers, cut lines |
