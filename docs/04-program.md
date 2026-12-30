@@ -67,6 +67,7 @@ With `tests: "true"` Rowlet answers on port 8080. Everybody in your home network
 | `/face` | a snapshot of the face, 860 bytes |
 | `/net` | how good the Wi-Fi is, and if packets got lost |
 | `/codes` | your learned remote buttons, to keep a copy or to put it back |
+| `/hear` | recorded sound (16 bit, 16 000 a second), which Rowlet hears as if somebody said it |
 | `/do` | sends one command |
 
 ```bash
@@ -75,6 +76,8 @@ curl -d 'ac {"on":true,"temp":24,"mode":"cool"}' http://rowlet.local:8080/do
 curl -d "timer add|300|Tea"                  http://rowlet.local:8080/do
 curl -d "send THEATRE|volume up|1"           http://rowlet.local:8080/do
 curl -d "model auto"                         http://rowlet.local:8080/do
+curl -d "trial 60" http://rowlet.local:8080/do                              # for a minute the name is only written down: test the ears with recordings
+curl --data-binary @sentence.raw http://rowlet.local:8080/hear
 ```
 
 ## Buttons

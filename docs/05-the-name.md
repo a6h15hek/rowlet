@@ -41,9 +41,20 @@ The scripts are in [`tools/lexa`](../tools/lexa). With them you can make a netwo
 
 With both networks together, after a short pause: about 90 of 100.
 
-**The name last without a pause, a real voice:** 0 of 25 on the device. The same recordings on a computer: 19 of 25 for the second network. What makes it hard: the word before runs straight into the name, and at the end of a sentence people say it shorter and softer. With a gap of only 0.15 s almost all are found.
+**The name last without a pause, a real voice,** 25 recorded sentences that no network was trained with:
 
-Why nothing on the device? [The second network was never switched on there](14-lessons.md#an-ear-that-was-never-switched-on). It is repaired in the program here. The new count on the device comes next, and a better network is in training.
+| | the ear hears the name | Rowlet starts to listen |
+|---|---|---|
+| on the device, at first | 0 | 0 |
+| on the device, now | 14 | 8 |
+| on a computer, the network of today | 19 | 10 |
+| on a computer, the next network | 23 | being tested |
+
+- **Why nothing at first?** [The second network was never switched on](14-lessons.md#an-ear-that-was-never-switched-on).
+- **What makes it hard?** The word before runs straight into the name, and at the end of a sentence people say it shorter and softer. With a gap of only 0.15 s almost all are found.
+- **Why does it not start every time it hears the name?** It waits until it is quiet for half a second, so that a word in the middle of a sentence does not count. A fan or people in the room make that hard. This rule gets better next.
+
+The device was tested without a sound: [a small script](../tools/lexa/count.sh) sends the recordings straight into its ears, and it only writes down what it would do. Four sentences without the name: no wrong start.
 
 ## Wrong alarms
 

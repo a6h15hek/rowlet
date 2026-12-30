@@ -48,6 +48,10 @@ The network for the name at the end of a sentence finds 81 of 100 computer voice
 
 On a computer the second network found 19 of 25 real sentences, on the device none. So the search went through the sound, the training and all the rules. The reason was none of them: ESPHome switches on only the first wake word by itself, and every other one waits until somebody enables it. One line in [`rowlet.yaml`](../firmware/rowlet.yaml) does it. **Before you make something better, look if it runs at all.** Now the device says itself how many of its two ears listen.
 
+## Every long vowel was a beep
+
+Rowlet listens for the beep of the AC to know if a command arrived. Right after its own signal that works very well. But the same check ran all day, and there it took long vowels for beeps: about 110 times in one hour of talk. Each time it was not sure any more if the AC is on. Now it learns the tone and the loudness of this one AC from its own commands. In 90 minutes of talk and noise: no wrong one. **What is good right after a signal is not good all day.**
+
 ## Two assistants are better than one
 
 Limits run out at the worst moment. Claude and Gemini on the Mac, three voice models in Rowlet: each one takes over when another is used up, and you notice nothing.

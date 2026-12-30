@@ -55,6 +55,8 @@ Infrared goes one way. But this AC beeps when it has understood. Rowlet listens 
 | How clear | 44 to 55 dB above the noise at this tone |
 | No beep | it sends again, up to four times, and then says that it did not work |
 
+It learns the tones and the loudness of your AC by itself, from its own commands. So a voice or another machine is not taken for it.
+
 *"Lexa, test the signal"* sends ten times in a row and counts the beeps. That is how you find the best place for it in one minute.
 
 ## The soundbar

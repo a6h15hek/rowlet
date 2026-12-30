@@ -18,7 +18,7 @@ class Whistle {
   // of the last whistle:
   int looks = 0; float low_hz = 0, high_hz = 0, db_over = 0;
   // of the last beep: a tone that stays where it is for 0.08 s or longer, like an air conditioner that got a command
-  std::atomic<uint32_t> beeps{0}; float beep_hz = 0, beep_db = 0; int beep_looks = 0;
+  std::atomic<uint32_t> beeps{0}; float beep_hz = 0, beep_db = 0, beep_pure = 0; int beep_looks = 0;       // beep_pure: how much of all sound was in this one tone. A real beep has nearly all, a voice has not
   std::function<void(const float *)> seen;                                     // gets the strength of all 256 tones at every look. The eyes use it for music
   // state of the last look, for a display
   float purity = 0, hz = 0;
@@ -42,9 +42,9 @@ class Whistle {
     for (int i = 1, j = 0; i < N; i++) { int b = N >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) std::swap(re_[i], re_[j]); }
     for (int len = 2; len <= N; len <<= 1) { const int h = len / 2, st = N / len; for (int i = 0; i < N; i += len) for (int k = 0; k < h; k++) { const float c = cs_[k * st], s = sn_[k * st], a = re_[i + k + h] * c - im_[i + k + h] * s, b = re_[i + k + h] * s + im_[i + k + h] * c; re_[i + k + h] = re_[i + k] - a; im_[i + k + h] = im_[i + k] - b; re_[i + k] += a; im_[i + k] += b; } }
   }
-  int tone_ = 0, tone_k_ = 0, still_ = 0; float tone_db_ = 0;
+  int tone_ = 0, tone_k_ = 0, still_ = 0; float tone_db_ = 0, tone_p_ = 0;
   void steady(int m, float db, bool good) {
-    if (good && (!tone_ || std::abs(m - tone_k_) <= 1)) { if (!tone_++) { tone_k_ = m; tone_db_ = 0; } still_ = 0; tone_db_ = std::max(tone_db_, db); if (tone_ < 5) return; beep_looks = tone_; beep_hz = tone_k_ * 31.25f; beep_db = tone_db_; if (tone_ == 5) beeps = beeps + 1; }
+    if (good && (!tone_ || std::abs(m - tone_k_) <= 1)) { if (!tone_++) { tone_k_ = m; tone_db_ = tone_p_ = 0; } still_ = 0; tone_db_ = std::max(tone_db_, db); tone_p_ += purity; if (tone_ < 5) return; beep_looks = tone_; beep_hz = tone_k_ * 31.25f; beep_db = tone_db_; beep_pure = tone_p_ / tone_; if (tone_ == 5) beeps = beeps + 1; }
     else if (tone_ && ++still_ > 1) tone_ = 0;
   }
   bool look() {

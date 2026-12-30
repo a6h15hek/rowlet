@@ -51,6 +51,7 @@ Infrared goes one way, so nobody tells Rowlet if a device obeyed. It puts togeth
 | its own signal and the beep of the AC | the AC did it: **sure** |
 | its own signal without a beep | **not sure** |
 | a real remote was used in the room | it reads the signal, so it knows |
+| the AC beeps, but Rowlet saw no signal | somebody used the remote somewhere else: **not sure** any more |
 | the Mac is connected to the soundbar | the soundbar is on: **sure** |
 | you say it | "the AC is off already": it believes you |
 | the noise of the room | a steady blowing tells that the AC runs. Next to a loud fan it says honestly that it cannot tell |

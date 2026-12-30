@@ -41,6 +41,7 @@ void Rowlet::brain_() {
   while (!online_) { Event e; if (xQueueReceive(events_, &e, pdMS_TO_TICKS(200)) == pdTRUE) signal(sound_, 'f'); }
   for (;;) {
     mac_news_(); Event e; if (xQueueReceive(events_, &e, pdMS_TO_TICKS(line_.is_open() ? 10 : 100)) == pdTRUE) {
+      if (e.what == NAME && trial()) { log_("trial: it would listen now (%s)", e.last ? "the name came last" : "the name"); continue; }
       const bool soft = e.what != TEXT && mac_.plays && mac_.here(); if (soft) mac_.hint("~quiet");                                // the music on the Mac becomes low, so that I hear you
       converse_(e); if (soft) mac_.hint("~back"); rest_after_(e.what <= TEXT); continue; }
     if (std::shared_ptr<Wish> *p; xQueueReceive(wishes_, &p, 0) == pdTRUE) { auto w = *p; delete p; wish_(*w); rest_after_(w->cmd == "say" || w->cmd == "tell"); w->done = true; continue; }
@@ -423,11 +424,22 @@ bool Rowlet::send_(int button, int times, int hold) {
 int Rowlet::ac_shot_(uint16_t c, int tries, const std::function<void()> &shown) {
   const uint16_t first = c; for (int i = 1; i <= tries; i++) {
     c = LgAc::ordinary(first) && !(i & 1) ? first ^ 0x0800 : first; auto *q = new Shot; q->code = LgAc::light(c, ac_.kind); const uint32_t before = whistle_.beeps; if (!shoot_(q, 3000)) return -1; const uint32_t t = now_ms(); ac_shots_++; if (i == 1 && shown) shown();
-    while (now_ms() - t < 700) { if (whistle_.beeps != before && !sound_.ringing()) { ac_beeps_++; log_("AC %04X: a beep %d ms after the light (%.0f Hz, %.0f dB over the noise), try %d", c, (int) (now_ms() - t), whistle_.beep_hz, whistle_.beep_db, i); return i; } vTaskDelay(pdMS_TO_TICKS(8)); }
+    while (now_ms() - t < 700) { if (whistle_.beeps != before && !sound_.ringing()) { ac_beeps_++; learn_beep_(); log_("AC %04X: a beep %d ms after the light (%.0f Hz, %.0f dB over the noise, %.0f %% one tone), try %d", c, (int) (now_ms() - t), whistle_.beep_hz, whistle_.beep_db, 100 * whistle_.beep_pure, i); return i; } vTaskDelay(pdMS_TO_TICKS(8)); }
     log_("AC %04X: no beep, try %d", c, i);
   }
   return 0;
 }
+/// how the beeps of this air conditioner sound here: the tone and how loud. Learned whenever it answers Rowlet, so that a voice or another machine is never taken for it
+void Rowlet::learn_beep_() {
+  const float hz = whistle_.beep_hz, db = whistle_.beep_db; if (whistle_.beep_pure < 0.85f || db < 35) return; Beep *b = nullptr; bool fresh = false;
+  for (auto &k : beeps_) if (k.hz > 0 && fabsf(k.hz - hz) < 40) b = &k;
+  if (!b) { for (auto &k : beeps_) if (!b || k.db < b->db) b = &k; if (b->hz > 0 && db < b->db + 6) return; *b = {hz, db}; fresh = true; }      // a new tone: into an empty place, or instead of the softest one
+  const float was = b->db; b->db += (db - b->db) * 0.25f; if (!fresh && fabsf(was - b->db) < 1) return;
+  std::string s; for (auto &k : beeps_) if (k.hz > 0) { char t[24]; snprintf(t, sizeof(t), "%.0f %.0f ", k.hz, k.db); s += t; } save_("beep", s); log_("the AC beeps like this: %s", s.c_str());
+}
+/// was the last beep one of this AC?
+bool Rowlet::own_ac_beep_() const { if (whistle_.beep_pure > 0.8f) for (auto &k : beeps_) if (k.hz > 0 && fabsf(k.hz - whistle_.beep_hz) < 40 && whistle_.beep_db > k.db - 12) return true; return false; }
+
 /// sends one degree more, one degree less, and so on, and counts the beeps of the AC: to find the best place for Rowlet
 void Rowlet::aim_(int n) {
   const uint32_t a = now_ms(); while (sound_.speaking() && now_ms() - a < 15000) vTaskDelay(pdMS_TO_TICKS(30)); if (!ac_.kind) { log_("the AC is not known yet"); return; }

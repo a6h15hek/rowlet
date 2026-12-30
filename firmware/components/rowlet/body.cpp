@@ -62,7 +62,7 @@ void Rowlet::setup() {
   { esp_task_wdt_config_t w = {}; w.timeout_ms = 15000; w.trigger_panic = true; esp_task_wdt_reconfigure(&w); }      // 5 seconds are short for something that waits for the internet
   mac_.key = load_("mac"); mac_.save = [this](const std::string &k) { save_("mac", k); }; mac_.note = [this](const char *s) { log_("%s", s); }; mac_.clock = [this] { auto n = time_(); return n.is_valid() ? (uint32_t) n.timestamp : 0u; };
   events_ = xQueueCreate(8, sizeof(Event)); wishes_ = xQueueCreate(8, sizeof(std::shared_ptr<Wish> *)); sends_ = xQueueCreate(16, sizeof(Shot *)); model_text_ = "4-LIVE";
-  key_ = load_("key"); voice_ = load_("voice"); if (voice_.empty()) voice_ = "Leda"; notes_ = load_("notes"); const std::string v = load_("volume"); if (!v.empty()) volume_ = atoi(v.c_str()); choice_ = atoi(("0" + load_("talker")).c_str()) - 1; load_buttons_(); home_.unpack(load_("home")); timers_.unpack(load_("timers")); { const std::string a = load_("ac"); if (a.size() == 5) { ac_.kind = a[0]; ac_.on = a[1]; ac_.mode = a[2]; ac_.temperature = a[3]; ac_.fan = a[4]; if (ac_.kind) { Device &d = device_("AC"); d.level = ac_.temperature; d.shows = ac_.on ? std::to_string(ac_.temperature) : "OFF"; if (home_.device("AC").sure == Sure::UNKNOWN) { home_.set_state("AC", ac_.on, 0, Source::SAVED, Sure::PROBABLY); home_.device("AC").temp = ac_.temperature; home_.device("AC").mode = ac_.mode; home_.device("AC").fan = ac_.fan; } } } } show_devices_(); volume_now_();
+  key_ = load_("key"); voice_ = load_("voice"); if (voice_.empty()) voice_ = "Leda"; notes_ = load_("notes"); const std::string v = load_("volume"); if (!v.empty()) volume_ = atoi(v.c_str()); { const std::string b = load_("beep"); sscanf(b.c_str(), "%f %f %f %f %f %f", &beeps_[0].hz, &beeps_[0].db, &beeps_[1].hz, &beeps_[1].db, &beeps_[2].hz, &beeps_[2].db); } choice_ = atoi(("0" + load_("talker")).c_str()) - 1; load_buttons_(); home_.unpack(load_("home")); timers_.unpack(load_("timers")); { const std::string a = load_("ac"); if (a.size() == 5) { ac_.kind = a[0]; ac_.on = a[1]; ac_.mode = a[2]; ac_.temperature = a[3]; ac_.fan = a[4]; if (ac_.kind) { Device &d = device_("AC"); d.level = ac_.temperature; d.shows = ac_.on ? std::to_string(ac_.temperature) : "OFF"; if (home_.device("AC").sure == Sure::UNKNOWN) { home_.set_state("AC", ac_.on, 0, Source::SAVED, Sure::PROBABLY); home_.device("AC").temp = ac_.temperature; home_.device("AC").mode = ac_.mode; home_.device("AC").fan = ac_.fan; } } } } show_devices_(); volume_now_();
   if (void *p = heap_caps_calloc(1, sizeof(SoundLearner), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) sound_learn_ = new (p) SoundLearner();
   if (void *p = heap_caps_calloc(1, sizeof(Feel), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) { room_ = new (p) Feel(); whistle_.seen = [this](const float *q) { room_->look(q); }; } pet_.life.seed(esp_random());
   sound_.on_sound = [this](int16_t *x, size_t n) { this->hear_(x, n); };
@@ -93,6 +93,7 @@ void Rowlet::called(bool last) {                                                
   const uint32_t t = level_n_; int top = 0; for (uint32_t i = 1; i < 90; i++) top = std::max(top, (int) levels_[(t - i) & 255]); int run = 0, best = 0; for (uint32_t i = 40; i < 170; i++) { if (levels_[(t - i) & 255] < top - 11) best = std::max(best, ++run); else run = 0; }
   const int need = mac_.plays || now_ms() - talked_at_ < 90000 ? 4 : 14;           // with music there is no silence, and in the middle of a talk people are quicker
   Event q{NAME, sound_.heard, top - sound_.ears.quiet}; if (!sound_.making_sound()) { const auto b = talk_before_.look(NAME_LONG, JOIN, SPLIT, MOST); if (b.spoken >= 350) q.back = (mac_.plays && mac_.here()) || b.from + 100 >= MOST ? std::min(b.from, NAME_LONG + SONG) : b.from; }      // music and the television never stop: that is no sentence, only the last seconds can be words for me
+  if (trial()) log_("trial: ear %d, %.0f dB louder than the room, %u ms of speech up to it, pause before it %d ms", last ? 2 : 1, q.clear, (unsigned) q.back, best * 10);
   if (last) {                                                                 // the second ear finds many words, so it counts only if a sentence ran up to the name and it is quiet afterwards. When the first ear was quicker, nothing is left to do
     if (mac_.plays && mac_.here()) return;                                     // measured: songs wake it every few minutes, and then the music gets quiet for a moment. With music only the first ear counts
     if (q.back && q.clear >= 14 && !maybe_at_ && now_ms() - name_at_ > 1800 && phase_ == REST) { maybe_ = q; maybe_last_ = true; maybe_at_ = now_ms() | 1; } return;
@@ -209,8 +210,8 @@ void Rowlet::clockwork_() {
   // Source 4: AC beeped, but Rowlet saw no IR and sent nothing -> state is not sure now.
   if (const uint32_t b = whistle_.beeps.load(); b != seen_beeps_) {
     seen_beeps_ = b;
-    if (!sound_.making_sound() && !sound_.ringing() && !mac_.plays && ac_.kind && whistle_.beep_db > 14 &&
-        t - std::max<uint32_t>(sent_at_, known_at_) > 3500) {
+    if (!sound_.making_sound() && !sound_.ringing() && !mac_.plays && ac_.kind && own_ac_beep_() &&
+        t - std::max<uint32_t>(sent_at_, known_at_) > 3500) {      // only the beep that it knows from its own commands. Before, every long vowel of a voice counted
       { std::lock_guard<std::mutex> l(m_); home_.ac_unknown_beep(s_now); home_dirty_ = true; }
       log_("AC beeped without seeing infrared: AC state is not sure now");
       happened_("ac", "heard the AC beep without seeing a remote control, so I am not sure if the AC is on or off now");
@@ -461,6 +462,7 @@ void Rowlet::server_() {
     else if (w == "aim" || w == "speed") { if (w == "aim") r->aim_next_ = std::max(1, std::min(60, atoi(v.c_str()))); Event e{w == "aim" ? AIM : SPEED, r->sound_.heard}; xQueueSend(r->events_, &e, 0); }
     else if (w == "send") { r->test_text_ = v; Event e{PRESS, r->sound_.heard}; xQueueSend(r->events_, &e, 0); }      // send THEATRE|volume down|1
     else if (w == "ac" || w == "timer" || w == "mac" || w == "restart" || w == "talk" || w == "line" || w == "tell" || w == "model") { std::string a; const bool ok = r->wish_soon_(w, v, w == "tell" ? 25000 : 6000, a); if (!ok) httpd_resp_set_status(q, "500 Internal Server Error"); return httpd_resp_sendstr(q, a.empty() ? ok ? "ok" : "it did not work" : a.c_str()); }
+    else if (w == "trial") r->trial_ = atoi(v.c_str()) > 0 ? (now_ms() + 1000 * std::min(900, atoi(v.c_str()))) | 1 : 0;      // trial 60: for a minute it only notes when it heard its name
     else if (w == "talker") { r->only_ = v.empty() ? -1 : atoi(v.c_str()); r->sound_.hush(); }
     else if (w == "signal" && !v.empty()) signal(r->sound_, v[0]); else return httpd_resp_sendstr(q, "?");
     return httpd_resp_sendstr(q, "ok"); });

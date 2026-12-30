@@ -14,6 +14,7 @@ The network is a small one from [microWakeWord](https://github.com/kahrendt/micr
 | 6 | `hard.py` | finds the places where it still rings by mistake. They go into the next round of step 5 |
 | 7 | `convert.py` | makes the small file for the chip |
 | 8 | `stream.py`, `real.py`, `check_stream.py` | the test: whole recordings, one after the other, exactly as the chip hears them |
+| 9 | `count.sh` | the test on the real device: your recordings go straight into its ears, without a sound, and it only writes down when it hears its name |
 
 **The second network, for the name as the last word** (`lexa_last.tflite`), was made the same way, with the name at the end of whole sentences: `last.py`.
 
