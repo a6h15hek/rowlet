@@ -60,13 +60,18 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -145,7 +150,11 @@ fun DashboardScreen(
     onToggleMic: () -> Unit,
     onToggleSpeakAloud: () -> Unit,
     onAddTimer: (Int, String) -> Unit,
+    onAddTimerFull: (seconds: Int, name: String, device: String, goal: String) -> Unit = { s, n, _, _ -> onAddTimer(s, n) },
+    onEditTimer: (id: Int, jsonPatch: String) -> Unit = { _, _ -> },
     onCancelTimer: (Int) -> Unit,
+    onCancelAllTimers: () -> Unit = {},
+    onConfirmDeviceState: (device: String, isOn: Boolean) -> Unit = { _, _ -> },
 ) {
     val p = LocalRowletPalette.current
     val haptic = LocalHapticFeedback.current
@@ -156,8 +165,12 @@ fun DashboardScreen(
     val isDirectionA = direction == DesignDirection.OBSIDIAN_CONSOLE
 
     var showAskSheet by remember { mutableStateOf(false) }
+    var showTimersSheet by remember { mutableStateOf(false) }
+    var confirmDeviceDialog by remember { mutableStateOf<String?>(null) } // "AC" or "THEATRE"
     // Infrared theatre loudness is one-way — track only relative presses, never invent a number!
     var theatreDelta by remember { mutableIntStateOf(0) }
+    val acUnsure = isDeviceUnsure(snap.ac.sure)
+    val theatreUnsure = isDeviceUnsure(snap.theatre.sure)
 
     val acAccent = when {
         !snap.ac.known || !snap.ac.on -> p.off
@@ -328,9 +341,9 @@ fun DashboardScreen(
                                 }
                             }
                         } else {
-                            Row(
+                            Box(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center,
+                                contentAlignment = Alignment.Center,
                             ) {
                                 TemperatureDial(
                                     temp = snap.ac.temp,
@@ -339,6 +352,16 @@ fun DashboardScreen(
                                     onTempChange = onAcTemp,
                                     modifier = Modifier.size(116.dp),
                                 )
+                                if (acUnsure) {
+                                    UnsureBadge(
+                                        contentDescription = "Air conditioner state not sure. Tap to confirm.",
+                                        accent = p.warm,
+                                        onClick = { confirmDeviceDialog = "AC" },
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 4.dp, end = 2.dp),
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.height(8.dp))
@@ -470,12 +493,17 @@ fun DashboardScreen(
                                         .heightIn(min = 44.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .semantics {
-                                            contentDescription = if (snap.theatre.muted) "Unmute home theatre" else "Mute home theatre"
+                                            contentDescription = when {
+                                                theatreUnsure && snap.theatre.known -> "Home theatre state not sure. Tap to confirm."
+                                                snap.theatre.muted -> "Unmute home theatre"
+                                                else -> "Mute home theatre"
+                                            }
                                             role = Role.Button
                                         }
                                         .clickable(enabled = reachable) {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onTheatreMute()
+                                            if (theatreUnsure && snap.theatre.known) confirmDeviceDialog = "THEATRE"
+                                            else onTheatreMute()
                                         }
                                         .padding(horizontal = 6.dp),
                                     contentAlignment = Alignment.Center,
@@ -487,9 +515,9 @@ fun DashboardScreen(
                                             snap.theatre.known && snap.theatre.muted -> "Muted"
                                             snap.theatre.known && snap.theatre.viaMac && snap.theatre.volume > 0 -> "${snap.theatre.volume}%"
                                             else -> "Sound"
-                                        },
+                                        } + if (theatreUnsure && snap.theatre.known) " ?" else "",
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = if (reachable && theatreDelta != 0) thAccent else if (snap.theatre.muted) p.warm else p.textSecondary,
+                                        color = if (theatreUnsure && snap.theatre.known) p.warm else if (reachable && theatreDelta != 0) thAccent else if (snap.theatre.muted) p.warm else p.textSecondary,
                                         maxLines = 1,
                                     )
                                 }
@@ -528,7 +556,8 @@ fun DashboardScreen(
                             }
                         }
 
-                        // Timers
+                        // Timers (tap card to open full timers sheet)
+                        val anyRinging = snap.timers.any { it.ringing }
                         val timerStatus = resolveTileStatus(reachable, snap.timersKnown && snap.timers.isNotEmpty(), ui.timerFeedback)
                         RowletTile(
                             title = "Timers",
@@ -538,7 +567,10 @@ fun DashboardScreen(
                             cornerRadius = cardRadius,
                             elevatedSurface = elevated,
                             feedback = ui.timerFeedback,
-                            modifier = Modifier.weight(0.7f),
+                            modifier = Modifier
+                                .weight(0.7f)
+                                .semantics { contentDescription = "Timers. Tap to manage all timers."; role = Role.Button }
+                                .clickable { showTimersSheet = true },
                             headerTrailing = {
                                 Box(
                                     modifier = Modifier
@@ -563,8 +595,8 @@ fun DashboardScreen(
                             } else {
                                 val first = snap.timers.first()
                                 var tickOffset by remember(first.id, first.remainingSec) { mutableIntStateOf(0) }
-                                LaunchedEffect(first.id, first.remainingSec, reachable) {
-                                    while (reachable && (first.remainingSec - tickOffset) > 0) {
+                                LaunchedEffect(first.id, first.remainingSec, reachable, first.ringing) {
+                                    while (reachable && !first.ringing && (first.remainingSec - tickOffset) > 0) {
                                         delay(1000L)
                                         tickOffset++
                                     }
@@ -577,13 +609,13 @@ fun DashboardScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = FormatTimer(displaySec),
+                                            text = if (anyRinging) "Ringing" else FormatTimer(displaySec),
                                             style = MaterialTheme.typography.headlineMedium,
                                             color = if (reachable) p.warm else p.textMuted,
                                             maxLines = 1,
                                         )
                                         Text(
-                                            text = first.label + if (snap.timers.size > 1) " (+${snap.timers.size - 1})" else "",
+                                            text = first.displayName + if (snap.timers.size > 1) " (+${snap.timers.size - 1})" else "",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = if (reachable) p.textSecondary else p.textMuted,
                                             maxLines = 1,
@@ -595,7 +627,7 @@ fun DashboardScreen(
                                             .size(36.dp)
                                             .clip(CircleShape)
                                             .background(if (p.isDark) Color(0x28FFFFFF) else Color(0x14000000))
-                                            .semantics { contentDescription = "Cancel timer"; role = Role.Button }
+                                            .semantics { contentDescription = if (first.ringing) "Stop alarm" else "Cancel timer"; role = Role.Button }
                                             .clickable(enabled = reachable) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 onCancelTimer(first.id)
@@ -895,6 +927,375 @@ fun DashboardScreen(
                 }
                 Spacer(Modifier.height(16.dp))
             }
+        }
+    }
+
+    // Part 1: Full Timers Bottom Sheet (independent edit/rename/delete/stop/new timer)
+    if (showTimersSheet) {
+        TimersSheet(
+            timers = snap.timers,
+            reachable = reachable,
+            onDismiss = { showTimersSheet = false },
+            onAdd = onAddTimerFull,
+            onEdit = onEditTimer,
+            onCancel = onCancelTimer,
+            onCancelAll = onCancelAllTimers,
+        )
+    }
+
+    // Part 2: Honest Devices confirmation dialog ("Is it on?")
+    confirmDeviceDialog?.let { dev ->
+        val niceName = if (dev == "AC") "Air conditioner" else "Home theatre"
+        AlertDialog(
+            onDismissRequest = { confirmDeviceDialog = null },
+            containerColor = p.surface,
+            title = { Text(niceName, color = p.textPrimary) },
+            text = { Text("Is it on?", style = MaterialTheme.typography.bodyLarge, color = p.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDeviceDialog = null
+                    onConfirmDeviceState(dev, true)
+                }) {
+                    Text("Yes, on", color = p.cool)
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { confirmDeviceDialog = null }) {
+                        Text("Cancel", color = p.textMuted)
+                    }
+                    TextButton(onClick = {
+                        confirmDeviceDialog = null
+                        onConfirmDeviceState(dev, false)
+                    }) {
+                        Text("No, off", color = p.warm)
+                    }
+                }
+            },
+        )
+    }
+}
+
+private fun isDeviceUnsure(sure: String): Boolean {
+    val s = sure.trim().lowercase()
+    return s == "not sure" || s == "unsure" || s == "unknown"
+}
+
+@Composable
+private fun UnsureBadge(
+    contentDescription: String,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .background(accent.copy(alpha = 0.22f))
+            .semantics { this.contentDescription = contentDescription; role = Role.Button }
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "?",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = accent,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimersSheet(
+    timers: List<home.rowlet.app.data.TimerItem>,
+    reachable: Boolean,
+    onDismiss: () -> Unit,
+    onAdd: (seconds: Int, name: String, device: String, goal: String) -> Unit,
+    onEdit: (id: Int, jsonPatch: String) -> Unit,
+    onCancel: (id: Int) -> Unit,
+    onCancelAll: () -> Unit,
+) {
+    val p = LocalRowletPalette.current
+    val haptic = LocalHapticFeedback.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var selectedId by remember { mutableStateOf<Int?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var showNewForm by remember { mutableStateOf(timers.isEmpty()) }
+    var newMinutes by remember { mutableStateOf("10") }
+    var newName by remember { mutableStateOf("") }
+    var newActionIdx by remember { mutableIntStateOf(0) }
+    val actionOptions = listOf(
+        Triple("Rings", "", ""),
+        Triple("AC off", "AC", "off"),
+        Triple("AC on", "AC", "on"),
+        Triple("Theatre off", "THEATRE", "off"),
+        Triple("Music pause", "MUSIC", "pause"),
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = p.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Timers", style = MaterialTheme.typography.headlineMedium, color = p.textPrimary)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (timers.size > 1) {
+                        CompactChip(
+                            text = "Cancel all",
+                            selected = false,
+                            accent = p.error,
+                            enabled = reachable,
+                            onClick = { onCancelAll() },
+                        )
+                    }
+                    CompactChip(
+                        text = if (showNewForm) "Hide new" else "New timer",
+                        selected = showNewForm,
+                        accent = p.cool,
+                        enabled = reachable,
+                        onClick = { showNewForm = !showNewForm },
+                    )
+                }
+            }
+
+            if (timers.isEmpty()) {
+                Text("No timers running.", style = MaterialTheme.typography.bodyMedium, color = p.textMuted)
+            }
+
+            timers.forEach { t ->
+                var tickOffset by remember(t.id, t.remainingSec) { mutableIntStateOf(0) }
+                LaunchedEffect(t.id, t.remainingSec, reachable, t.ringing) {
+                    while (reachable && !t.ringing && (t.remainingSec - tickOffset) > 0) {
+                        delay(1000L)
+                        tickOffset++
+                    }
+                }
+                val remSec = (t.remainingSec - tickOffset).coerceAtLeast(0)
+                val expanded = selectedId == t.id
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (t.ringing) p.warm.copy(alpha = 0.20f) else p.bg,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            if (!t.ringing) {
+                                if (expanded) {
+                                    selectedId = null
+                                } else {
+                                    selectedId = t.id
+                                    renameText = t.displayName
+                                }
+                            }
+                        },
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = t.displayName,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = p.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = t.actionSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (t.ringing) p.warm else p.textSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = if (t.ringing) "RINGING" else FormatTimer(remSec),
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (t.ringing) p.warm else p.cool,
+                                maxLines = 1,
+                            )
+                        }
+
+                        if (t.ringing) {
+                            Button(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onCancel(t.id)
+                                },
+                                enabled = reachable,
+                                colors = ButtonDefaults.buttonColors(containerColor = p.warm, contentColor = p.bg),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp),
+                            ) {
+                                Text("Stop", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                            }
+                        } else if (expanded) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                listOf(-600 to "-10m", -300 to "-5m", -60 to "-1m", 60 to "+1m", 300 to "+5m", 600 to "+10m").forEach { (delta, lbl) ->
+                                    CompactChip(
+                                        text = lbl,
+                                        selected = false,
+                                        accent = if (delta > 0) p.cool else p.warm,
+                                        enabled = reachable,
+                                        onClick = { onEdit(t.id, """{"delta_seconds":$delta}""") },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = renameText,
+                                    onValueChange = { renameText = it },
+                                    singleLine = true,
+                                    label = { Text("Rename") },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                CompactChip(
+                                    text = "Save",
+                                    selected = true,
+                                    accent = p.cool,
+                                    enabled = reachable && renameText.isNotBlank(),
+                                    onClick = {
+                                        val esc = renameText.trim().replace("\\", "\\\\").replace("\"", "\\\"")
+                                        onEdit(t.id, """{"new_label":"$esc"}""")
+                                        selectedId = null
+                                    },
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                CompactChip(
+                                    text = "Delete timer",
+                                    selected = true,
+                                    accent = p.error,
+                                    enabled = reachable,
+                                    onClick = {
+                                        onCancel(t.id)
+                                        selectedId = null
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showNewForm) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = p.bg,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("New timer", style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            listOf("1", "5", "10", "15", "30", "60").forEach { m ->
+                                CompactChip(
+                                    text = if (m == "60") "1h" else "${m}m",
+                                    selected = newMinutes == m,
+                                    accent = p.cool,
+                                    enabled = reachable,
+                                    onClick = { newMinutes = m },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = newMinutes,
+                                onValueChange = { newMinutes = it.filter { ch -> ch.isDigit() }.take(4) },
+                                singleLine = true,
+                                label = { Text("Min") },
+                                modifier = Modifier.width(86.dp),
+                            )
+                            OutlinedTextField(
+                                value = newName,
+                                onValueChange = { newName = it },
+                                singleLine = true,
+                                label = { Text("Name (optional)") },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Text("What happens", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            actionOptions.forEachIndexed { idx, (lbl, _, _) ->
+                                CompactChip(
+                                    text = lbl,
+                                    selected = newActionIdx == idx,
+                                    accent = p.warm,
+                                    enabled = reachable,
+                                    onClick = { newActionIdx = idx },
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                val mins = newMinutes.toIntOrNull()?.coerceAtLeast(1) ?: return@Button
+                                val (_, dev, goal) = actionOptions[newActionIdx]
+                                onAdd(mins * 60, newName.trim(), dev, goal)
+                                newName = ""
+                                showNewForm = false
+                            },
+                            enabled = reachable && (newMinutes.toIntOrNull() ?: 0) >= 1,
+                            colors = ButtonDefaults.buttonColors(containerColor = p.cool, contentColor = p.bg),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                        ) {
+                            Text("Start timer")
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
         }
     }
 }

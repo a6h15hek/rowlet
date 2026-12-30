@@ -41,6 +41,10 @@ It asks before a new kind of step, and there are things it never does: buy, pay,
 
 No key, no password and no recording is in this repository. The Gemini key goes straight into Rowlet's own memory. The keys for the phone are made on your own devices.
 
+## Notes in your own database
+
+If you use the phone app away from home, Rowlet writes short notes into your own Firebase database: what it heard, did, and why it stayed quiet. Only Rowlet can write them, only Rowlet and your phone can read them. After one hour they are deleted. If a talk was not meant for Rowlet, the note says only "not for me", without the words.
+
 ## Electricity
 
 12 volts and 5 volts are safe to touch, but a short circuit gets hot. Follow [the rules for building](03-build.md#safety-first), and never open the adapter.

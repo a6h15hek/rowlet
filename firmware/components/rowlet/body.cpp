@@ -62,7 +62,12 @@ void Rowlet::setup() {
   { esp_task_wdt_config_t w = {}; w.timeout_ms = 15000; w.trigger_panic = true; esp_task_wdt_reconfigure(&w); }      // 5 seconds are short for something that waits for the internet
   mac_.key = load_("mac"); mac_.save = [this](const std::string &k) { save_("mac", k); }; mac_.note = [this](const char *s) { log_("%s", s); }; mac_.clock = [this] { auto n = time_(); return n.is_valid() ? (uint32_t) n.timestamp : 0u; };
   events_ = xQueueCreate(8, sizeof(Event)); wishes_ = xQueueCreate(8, sizeof(std::shared_ptr<Wish> *)); sends_ = xQueueCreate(16, sizeof(Shot *)); model_text_ = "4-LIVE";
-  key_ = load_("key"); voice_ = load_("voice"); if (voice_.empty()) voice_ = "Leda"; notes_ = load_("notes"); const std::string v = load_("volume"); if (!v.empty()) volume_ = atoi(v.c_str()); { const std::string b = load_("beep"); sscanf(b.c_str(), "%f %f %f %f %f %f", &beeps_[0].hz, &beeps_[0].db, &beeps_[1].hz, &beeps_[1].db, &beeps_[2].hz, &beeps_[2].db); } choice_ = atoi(("0" + load_("talker")).c_str()) - 1; load_buttons_(); home_.unpack(load_("home")); timers_.unpack(load_("timers")); { const std::string a = load_("ac"); if (a.size() == 5) { ac_.kind = a[0]; ac_.on = a[1]; ac_.mode = a[2]; ac_.temperature = a[3]; ac_.fan = a[4]; if (ac_.kind) { Device &d = device_("AC"); d.level = ac_.temperature; d.shows = ac_.on ? std::to_string(ac_.temperature) : "OFF"; if (home_.device("AC").sure == Sure::UNKNOWN) { home_.set_state("AC", ac_.on, 0, Source::SAVED, Sure::PROBABLY); home_.device("AC").temp = ac_.temperature; home_.device("AC").mode = ac_.mode; home_.device("AC").fan = ac_.fan; } } } } show_devices_(); volume_now_();
+  key_ = load_("key"); phone_.set_secret_hint(key_); voice_ = load_("voice"); if (voice_.empty()) voice_ = "Leda"; notes_ = load_("notes"); const std::string v = load_("volume"); if (!v.empty()) volume_ = atoi(v.c_str()); { const std::string b = load_("beep"); sscanf(b.c_str(), "%f %f %f %f %f %f", &beeps_[0].hz, &beeps_[0].db, &beeps_[1].hz, &beeps_[1].db, &beeps_[2].hz, &beeps_[2].db); } choice_ = atoi(("0" + load_("talker")).c_str()) - 1; load_buttons_(); home_.unpack(load_("home")); timers_.unpack(load_("timers")); { const std::string a = load_("ac"); if (a.size() == 5) { ac_.kind = a[0]; ac_.on = a[1]; ac_.mode = a[2]; ac_.temperature = a[3]; ac_.fan = a[4]; if (ac_.kind) { Device &d = device_("AC"); d.level = ac_.temperature; d.shows = ac_.on ? std::to_string(ac_.temperature) : "OFF"; if (home_.device("AC").sure == Sure::UNKNOWN) { home_.set_state("AC", ac_.on, 0, Source::SAVED, Sure::PROBABLY); home_.device("AC").temp = ac_.temperature; home_.device("AC").mode = ac_.mode; home_.device("AC").fan = ac_.fan; } } } } show_devices_(); volume_now_();
+  { const int why = esp_reset_reason(); const std::string cfg_rb = config_.load(load_("cfg_cur"), load_("cfg_prev"), load_("cfg_meta"), why >= 4 && why <= 7, now_s_(), now_ms()); phone_.set_config_state(config_.version(), config_.blocked_version()); add_note_("start", std::string("started: ") + (why >= 0 && why < 11 ? WHY[why] : "?") + (calm_ ? " (simple face)" : "")); if (!cfg_rb.empty()) { config_dirty_ = true; config_meta_dirty_ = true; phone_.ask_state_push(); log_("%s", cfg_rb.c_str()); add_note_("error", cfg_rb); } }
+#ifdef ESP_PLATFORM
+  phone_.set_flash_ops(esp_flash_ops());
+#endif
+  { const bool pv = phone_.flash && phone_.flash->is_pending_verify && phone_.flash->is_pending_verify(); const std::string urb = phone_.init_updater(load_("upd_meta"), pv, now_ms()); if (!urb.empty()) { upd_meta_dirty_ = true; phone_.ask_state_push(); log_("%s", urb.c_str()); add_note_("error", urb); } }
   if (void *p = heap_caps_calloc(1, sizeof(SoundLearner), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) sound_learn_ = new (p) SoundLearner();
   if (void *p = heap_caps_calloc(1, sizeof(Feel), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) { room_ = new (p) Feel(); whistle_.seen = [this](const float *q) { room_->look(q); }; } pet_.life.seed(esp_random());
   sound_.on_sound = [this](int16_t *x, size_t n) { this->hear_(x, n); };
@@ -84,11 +89,11 @@ void Rowlet::hear_(int16_t *x, size_t n) {
   if (listen_start_.exchange(false)) { sentence_.first = listen_first_; sentence_.start(); verdict_ = Sentence::WAITING; judge_ = true; }
   talk_before_.add(e.speaking()); if (sound_.making_sound()) own_pos_ = sound_.heard.load();
   // the name came right behind other words. If it is quiet now, it was the last word of the sentence: "play some music, Lexa". If somebody goes on speaking, it was another word that sounds like it.
-  // Quiet is also: much softer than the name was. With a fan, music or other people in the room it never gets really silent. For a weak hit while music plays, 600 ms also ends it.
+  // Quiet is also: much softer than the name was. With a fan, music or other people in the room it never gets really silent. For a weak hit while music plays, weak_end_ms also ends it.
   if (const uint32_t m = maybe_at_) {
     const uint32_t elapsed = now_ms() - m; const bool was_weak = maybe_weak_;
-    maybe_low_ = e.level < maybe_top_ - DROP ? maybe_low_ + 10 : std::max(0, maybe_low_ - 40);
-    if (e.silent_ms() >= LAST_QUIET || maybe_low_ >= (int) LAST_LOW || (was_weak && mac_.plays && mac_.here() && elapsed >= 600)) { maybe_at_ = 0; maybe_weak_ = false; Event q = maybe_; q.last = 1; q.weak = was_weak ? 1 : 0; xQueueSend(events_, &q, 0); }
+    maybe_low_ = e.level < maybe_top_ - config_.weak_drop_db() ? maybe_low_ + 10 : std::max(0, maybe_low_ - 40);
+    if (e.silent_ms() >= config_.last_quiet_ms() || maybe_low_ >= config_.weak_last_low_ms() || (was_weak && mac_.plays && mac_.here() && elapsed >= (uint32_t) config_.weak_end_ms())) { maybe_at_ = 0; maybe_weak_ = false; Event q = maybe_; q.last = 1; q.weak = was_weak ? 1 : 0; xQueueSend(events_, &q, 0); }
     else if (elapsed > 1150) { maybe_at_ = 0; maybe_weak_ = false; if (!was_weak) other_word_ = !maybe_last_; }
   }
   // While music plays, the Mac makes it quiet as soon as somebody calls. That sounds like the end of a sentence, so it listens for a while in any case
@@ -98,30 +103,37 @@ void Rowlet::hear_(int16_t *x, size_t n) {
 bool Rowlet::allow_silent_check_(uint32_t now) {
   std::lock_guard<std::mutex> l(m_);
   const uint32_t t = now | 1;
-  if (silent_last_at_ && (int32_t) (t - silent_last_at_) < 8000) return false;
+  const int gap_ms = config_.weak_gap_ms(), limit_hr = config_.weak_per_hour();
+  if (limit_hr <= 0) return false;
+  if (silent_last_at_ && (int32_t) (t - silent_last_at_) < gap_ms) return false;
   int recent = 0;
   for (uint32_t h : silent_hits_) if (h && (uint32_t) (t - h) < 3600000u) recent++;
-  if (recent >= 20) return false;
-  silent_last_at_ = t; silent_hits_[silent_n_++ % 20] = t;
+  if (recent >= limit_hr) return false;
+  silent_last_at_ = t; silent_hits_[silent_n_++ % 60] = t;
   return true;
 }
 
 void Rowlet::called(bool last) {                                                        // from the wake word part. Somebody who calls makes a short pause before the name; in the middle of a sentence it is another word
   const uint32_t t = level_n_; int top = 0; for (uint32_t i = 1; i < 90; i++) top = std::max(top, (int) levels_[(t - i) & 255]); int run = 0, best = 0; for (uint32_t i = 40; i < 170; i++) { if (levels_[(t - i) & 255] < top - 11) best = std::max(best, ++run); else run = 0; }
   const int need = mac_.plays || now_ms() - talked_at_ < 90000 ? 4 : 14;           // with music there is no silence, and in the middle of a talk people are quicker
-  Event q{NAME, sound_.heard, top - sound_.ears.quiet}; if (!sound_.making_sound()) { const auto b = talk_before_.look(NAME_LONG, JOIN, SPLIT, MOST); if (b.spoken >= 350) q.back = (mac_.plays && mac_.here()) || b.from + 100 >= MOST ? std::min(b.from, NAME_LONG + SONG) : b.from; }      // music and the television never stop: that is no sentence, only the last seconds can be words for me
+  const uint32_t name_long = config_.name_long_ms(), join_ms = config_.join_ms(), split_ms = config_.split_ms(), most_ms = config_.most_ms(), song_ms = config_.song_ms();
+  Event q{NAME, sound_.heard, top - sound_.ears.quiet}; if (!sound_.making_sound()) { const auto b = talk_before_.look(name_long, join_ms, split_ms, most_ms); if (b.spoken >= 350) q.back = (mac_.plays && mac_.here()) || b.from + 100 >= most_ms ? std::min(b.from, name_long + song_ms) : b.from; }      // music and the television never stop: that is no sentence, only the last seconds can be words for me
   auto wait = [&](bool weak) { float v = 0; for (uint32_t i = 1; i < 45; i++) v = std::max(v, (float) levels_[(t - i) & 255]); maybe_top_ = v; maybe_low_ = 0; maybe_ = q; maybe_last_ = last; maybe_weak_ = weak; maybe_at_ = now_ms() | 1; };      // how loud the name itself was, without the sentence before it
   if (trial()) log_("trial: ear %d, %.0f dB louder than the room, %u ms of speech up to it, pause before it %d ms", last ? 2 : 1, q.clear, (unsigned) q.back, best * 10);
   if (ringing_ && !trial()) { maybe_at_ = 0; maybe_weak_ = false; if (now_ms() - name_at_ > 1500) { name_at_ = now_ms(); q.back = 0; q.last = 0; xQueueSend(events_, &q, 0); } return; }      // a timer rings: the name stops it, whichever ear heard it, and without any other condition
   if (last) {                                                                 // the second ear finds many words, so it counts only if a sentence ran up to the name and it is quiet afterwards. When the first ear was quicker, nothing is left to do
-    if (mac_.plays && mac_.here()) {                                          // while music plays, every hit of the second ear goes the weak way: no face, no sound, music stays loud, Gemini decides. At most 1 in 8 s and 20 in an hour
-      if (!q.back || maybe_at_ || now_ms() - name_at_ <= 1800 || phase_ != REST || sound_.making_sound()) return;
-      if (!allow_silent_check_(now_ms())) { log_("weak hit skipped (rate limit)"); return; }
-      q.weak = 1; wait(true); log_("weak hit queued silently (%.0f dB clear, music)", q.clear); return;
+    if (mac_.plays && mac_.here()) {                                          // while music plays, every hit of the second ear goes the weak way: no face, no sound, music stays loud, Gemini decides. At most 1 in weak_gap_s and weak_per_hour in an hour
+      if (!q.back || maybe_at_ || now_ms() - name_at_ <= 1800 || phase_ != REST || sound_.making_sound()) { add_note_("ear", !q.back ? "ear 2 skipped: no sentence before name" : phase_ != REST ? "ear 2 skipped: busy" : sound_.making_sound() ? "ear 2 skipped: making sound" : "ear 2 skipped: already waiting"); return; }
+      if (!allow_silent_check_(now_ms())) { log_("weak hit skipped (rate limit)"); add_note_("ear", "ear 2 skipped: weak hit rate limit"); return; }
+      q.weak = 1; wait(true); log_("weak hit queued silently (%.0f dB clear, music)", q.clear); add_note_("ear", "ear 2 weak hit queued (" + std::to_string((int) q.clear) + " dB, music)"); return;
     }
-    if (q.back && q.clear >= 14 && (!maybe_at_ || maybe_weak_) && now_ms() - name_at_ > 1800 && phase_ == REST) wait(false); return;
+    if (!q.back) { add_note_("ear", "ear 2 skipped: no sentence before name"); return; }
+    if (q.clear < 14) { add_note_("ear", "ear 2 skipped: too quiet (" + std::to_string((int) q.clear) + " dB)"); return; }
+    if (phase_ != REST) { add_note_("ear", "ear 2 skipped: busy"); return; }
+    if ((!maybe_at_ || maybe_weak_) && now_ms() - name_at_ > 1800) { wait(false); add_note_("ear", "ear 2 queued (" + std::to_string((int) q.clear) + " dB)"); }
+    return;
   }
-  if (best < need && !sound_.making_sound()) { if (q.back) wait(false); else { log_("something like Lexa, but in the middle of a sentence (pause %d ms)", best * 10); feel_(CURIOUS, 1500); } return; }
+  if (best < need && !sound_.making_sound()) { if (q.back) { wait(false); add_note_("ear", "ear 1 tail queued (" + std::to_string((int) q.clear) + " dB)"); } else { log_("something like Lexa, but in the middle of a sentence (pause %d ms)", best * 10); add_note_("ear", "ear 1 ignored: middle of sentence (" + std::to_string(best * 10) + " ms pause)"); feel_(CURIOUS, 1500); } return; }
   maybe_at_ = 0; maybe_weak_ = false; name_at_ = now_ms(); xQueueSend(events_, &q, 0);
 }
 
@@ -199,7 +211,12 @@ void Rowlet::loop() {
   light_(); if (t - slow < 250) return; slow = t;
   const bool on = esphome::network::is_connected(); if (on != online_) { online_ = on; log_("Wi-Fi %s", on ? "connected" : "lost"); if (on) server_(); }
   if (phase_ == REST && !ringing_ && !sound_.muted) { std::lock_guard<std::mutex> l(m_); if (!on && pet_.mood != OFFLINE && t > 20000) pet_.set(OFFLINE, t); else if (on && pet_.mood == OFFLINE) { pet_.set(IDLE, t); pet_.feel(HAPPY, t); } }
-  if (falls.n && t > 300000) falls.n = 0; react_(t); clockwork_(); if (other_word_.exchange(false)) { log_("something like Lexa, but in the middle of a sentence"); feel_(CURIOUS, 1500); } volume_now_(); mac_.tick(); if (phone_.dirty.exchange(false)) save_("phone", phone_.pack()); if (const uint32_t r = restart_at_; r && (int32_t) (t - r) > 0) { { std::lock_guard<std::mutex> l(m_); keep_memory(memory_.pack(2500)); } esp_restart(); } static uint32_t lost = 0; if (sound_.lost != lost) { log_("%u pieces of sound lost (longest wait %u ms, phase %d)", (unsigned) (sound_.lost - lost), (unsigned) (sound_.longest / 1000), (int) phase_); lost = sound_.lost; sound_.longest = 0; }
+  if (falls.n && t > 300000) falls.n = 0; react_(t); clockwork_(); if (other_word_.exchange(false)) { log_("something like Lexa, but in the middle of a sentence"); add_note_("ear", "ear hit ignored: speech went on after name"); feel_(CURIOUS, 1500); } volume_now_(); mac_.tick(); if (phone_.dirty.exchange(false)) save_("phone", phone_.pack()); if (config_.tick(t)) config_meta_dirty_ = true; save_config_if_dirty_(); if (upd_meta_dirty_.exchange(false)) save_("upd_meta", phone_.pack_update_meta()); if (const int well = phone_.tick_update_health(t, {(bool) online_, level_n_ > 100 && sound_.ears.level > 20, frames_ > 5, google_ok_ || key_.empty()}); well) {
+    save_("upd_meta", phone_.pack_update_meta());
+    if (well > 0) { log_("update v%d confirmed healthy", (int) ROWLET_VERSION); add_note_("start", "update v" + std::to_string(ROWLET_VERSION) + " confirmed healthy"); if (phone_.update_from_internet()) tell_soon_("The new version of your program is on you now, and it works. Say in one short sentence that you are up to date"); }
+    else { log_("the new program does not work as it should: the old one comes back"); phone_.update_roll_back(); }      // comes back only if there is no older program
+  }
+  if (const int part = phone_.update_progress(); part != upd_shown_) { if (part >= 0) note_("NEW PROGRAM " + std::to_string(part) + "%"); else if (upd_shown_ >= 0) note_(""); upd_shown_ = part; } if (const uint32_t r = restart_at_; r && (int32_t) (t - r) > 0) { { std::lock_guard<std::mutex> l(m_); keep_memory(memory_.pack(2500)); } esp_restart(); } static uint32_t lost = 0; if (sound_.lost != lost) { log_("%u pieces of sound lost (longest wait %u ms, phase %d)", (unsigned) (sound_.lost - lost), (unsigned) (sound_.longest / 1000), (int) phase_); lost = sound_.lost; sound_.longest = 0; }
 }
 
 /// what a pet does when something happens around it
@@ -298,7 +315,7 @@ void Rowlet::clockwork_() {
   }
   if (tick) signal(sound_, 't');                                               // the last seconds: big numbers and ticks
   if (due) {
-    std::string what; { std::lock_guard<std::mutex> l(m_); rang_ = what = over.name.empty() ? "the timer for " + (over.set_s && over.end_s > over.set_s ? Timers::span(over.end_s - over.set_s) : std::string("now")) : "the timer \"" + over.name + "\""; }
+    std::string what; { std::lock_guard<std::mutex> l(m_); rang_name_ = over.name; rang_ = what = over.name.empty() ? "the timer for " + (over.set_s && over.end_s > over.set_s ? Timers::span(over.end_s - over.set_s) : std::string("now")) : "the timer \"" + over.name + "\""; }
     happened_("timer", what + " was over, and it rang"); for (auto &c : label) c = toupper((unsigned char) c);
     note_(label.empty() ? "TIME IS OVER" : label); log_("%s is over: it rings", what.c_str());
     ringing_id_ = over.id; ring_since_ = t; rang_at_ = 0; ringing_ = true; volume_now_();
@@ -319,6 +336,16 @@ void Rowlet::save_home_if_dirty_() {
   std::string blob;
   { std::lock_guard<std::mutex> l(m_); if (!home_dirty_) return; home_dirty_ = false; blob = home_.pack(); }
   save_("home", blob);
+}
+
+void Rowlet::save_config_if_dirty_() {
+  if (config_dirty_.exchange(false)) {
+    save_("cfg_cur", config_.pack_cur());
+    save_("cfg_prev", config_.pack_prev());
+  }
+  if (config_meta_dirty_.exchange(false)) {
+    save_("cfg_meta", config_.pack_meta());
+  }
 }
 
 void Rowlet::record_room_noise_(uint32_t now_s) {
@@ -439,7 +466,8 @@ std::string Rowlet::more_state_(bool talks) {
          ",\"why\":" + Json::quote(q.why) + "}";
     more = true;
   }
-  s += "]" + answers_text_(); if (const std::string g = mac_.limit(); talks && !g.empty()) s += ",\"gemini_limit\":" + g; return s + (talks ? ",\"talks\":" + memory_.json(s_now, 4000) : "");
+  if (ringing_) s += std::string(more ? "," : "") + "{\"id\":" + std::to_string(ringing_id_) + ",\"name\":" + Json::quote(rang_name_) + ",\"label\":" + Json::quote(!rang_name_.empty() ? rang_name_ : rang_.rfind("the t", 0) == 0 ? "T" + rang_.substr(5) : rang_) + ",\"kind\":\"alarm\",\"device\":\"\",\"goal\":\"\",\"remaining_s\":0,\"ringing\":true}";
+  s += "]" + answers_text_() + ",\"config\":" + config_.status_json() + ",\"update\":" + phone_.update_status_json(); if (const std::string g = mac_.limit(); talks && !g.empty()) s += ",\"gemini_limit\":" + g; return s + (talks ? ",\"talks\":" + memory_.json(s_now, 4000) : "");
 }
 /// for the phone over the internet. small: only what matters, to see if something is new
 std::string Rowlet::for_phone_(bool small) {
@@ -450,6 +478,9 @@ void Rowlet::phone_start_() {
   phone_.load(load_("phone")); phone_.clock = [this] { auto n = time_(); return n.is_valid() ? (uint32_t) n.timestamp : 0u; }; phone_.online = [this] { return (bool) online_; }; phone_.busy = [this] { return phase_ != REST || sound_.speaking() || ringing_; }; phone_.note = [this](const std::string &s) { log_("%s", s.c_str()); };
   phone_.state = [this](bool small) { return for_phone_(small); }; phone_.give = [this](const std::shared_ptr<Wish> &w) { return give_(w); }; phone_.check = [this](const std::string &s, const std::string &t) { return !mac_.key.empty() && same_sign(s, sign(mac_.key, "phone|" + t)); };
   phone_.limit = [this] { return mac_.limit(); }; phone_.talks = [this] { std::lock_guard<std::mutex> l(m_); const std::string s = memory_.json(now_s_(), 7000); Json j(s.data(), s.data() + s.size()); std::string o; int i = 0; for (Json k = j.first(); k; k = j.next(k), i++) o += std::string(o.empty() ? "" : ",") + "\"t" + std::to_string((uint32_t) k["at"].number()) + "_" + std::to_string(i) + "\":" + k.raw(); return o.empty() ? std::string() : "{" + o + "}"; };
+  phone_.free_ram = []() -> size_t { return heap_caps_get_free_size(MALLOC_CAP_INTERNAL); };
+  phone_.can_update = [this](std::string &why, bool in_talk) { return can_update_(why, in_talk); };
+  phone_.on_update_restart = [this](uint32_t) { upd_meta_dirty_ = true; restart_at_ = (now_ms() + 1500) | 1; };
   xTaskCreatePinnedToCoreWithCaps([](void *x) { static_cast<PhoneLink *>(x)->run(); }, "phone", 10240, &phone_, 2, nullptr, 0, MALLOC_CAP_SPIRAM);      // its stack lies in the big memory, so it must never write into the flash itself: see dirty in loop()
 }
 /// everything the face is doing right now, so that the phone can do the same
@@ -462,7 +493,7 @@ void Rowlet::server_() {
   add("/log", HTTP_GET, [](httpd_req_t *q) { auto *r = (Rowlet *) q->user_ctx; std::string s; { std::lock_guard<std::mutex> l(r->m_); s = r->log_text_; } httpd_resp_set_type(q, "text/plain; charset=utf-8"); return httpd_resp_send(q, s.data(), s.size()); });
   add("/face", HTTP_GET, [](httpd_req_t *q) { const std::string s = ((Rowlet *) q->user_ctx)->face_copy_(); httpd_resp_set_type(q, "application/octet-stream"); return httpd_resp_send(q, s.data(), s.size()); });
   add("/screen", HTTP_GET, [](httpd_req_t *q) { auto *r = (Rowlet *) q->user_ctx; httpd_resp_set_type(q, "application/octet-stream"); return httpd_resp_send(q, (const char *) r->shown_.dots, sizeof(r->shown_.dots)); });
-  add("/key", HTTP_POST, [](httpd_req_t *q) { auto *r = (Rowlet *) q->user_ctx; std::string s = body_of(q, 400); while (!s.empty() && (unsigned char) s.back() <= ' ') s.pop_back(); if (s.size() < 20) return httpd_resp_sendstr(q, "no key"); r->key_ = s; r->save_("key", s); std::fill(s.begin(), s.end(), 0); r->log_("a key was saved"); return httpd_resp_sendstr(q, "saved"); });
+  add("/key", HTTP_POST, [](httpd_req_t *q) { auto *r = (Rowlet *) q->user_ctx; std::string s = body_of(q, 400); while (!s.empty() && (unsigned char) s.back() <= ' ') s.pop_back(); if (s.size() < 20) return httpd_resp_sendstr(q, "no key"); r->key_ = s; r->phone_.set_secret_hint(s); r->save_("key", s); std::fill(s.begin(), s.end(), 0); r->log_("a key was saved"); return httpd_resp_sendstr(q, "saved"); });
   mac_.routes(h); phone_.routes(h); if (!tests_) return;
   add("/net", HTTP_GET, [](httpd_req_t *q) {                                   // how good the way to the internet is
     wifi_ap_record_t a = {}; esp_wifi_sta_get_ap_info(&a); char b[420]; const auto &t = lwip_stats.tcp; const auto &i = lwip_stats.ip; const int n = snprintf(b, sizeof(b), "{\"rssi\":%d,\"channel\":%d,\"second\":%d,\"n\":%d,\"ax\":%d,\"tcp_in\":%u,\"tcp_out\":%u,\"tcp_thrown_away\":%u,\"tcp_no_memory\":%u,\"tcp_bad\":%u,\"tcp_other\":%u,\"ip_in\":%u,\"ip_thrown_away\":%u}", a.rssi, a.primary, (int) a.second, (int) a.phy_11n, (int) a.phy_11ax, (unsigned) t.recv, (unsigned) t.xmit, (unsigned) t.drop, (unsigned) t.memerr, (unsigned) t.chkerr, (unsigned) t.err, (unsigned) i.recv, (unsigned) i.drop); httpd_resp_set_type(q, "application/json"); return httpd_resp_send(q, b, n); });
@@ -480,7 +511,7 @@ void Rowlet::server_() {
     else if (w == "teach") { std::lock_guard<std::mutex> l(r->m_); r->teach_names_.clear(); for (size_t i = 0, e; i <= v.size(); i = e + 1) { e = v.find('|', i); if (e == std::string::npos) e = v.size(); if (!i) r->teach_device_ = v.substr(0, e); else if (e > i) r->teach_names_.push_back(v.substr(i, e - i)); } Event e{TEACH, r->sound_.heard}; xQueueSend(r->events_, &e, 0); }
     else if (w == "aim" || w == "speed") { if (w == "aim") r->aim_next_ = std::max(1, std::min(60, atoi(v.c_str()))); Event e{w == "aim" ? AIM : SPEED, r->sound_.heard}; xQueueSend(r->events_, &e, 0); }
     else if (w == "send") { r->test_text_ = v; Event e{PRESS, r->sound_.heard}; xQueueSend(r->events_, &e, 0); }      // send THEATRE|volume down|1
-    else if (w == "ac" || w == "timer" || w == "mac" || w == "restart" || w == "talk" || w == "line" || w == "tell" || w == "model") { std::string a; const bool ok = r->wish_soon_(w, v, w == "tell" ? 25000 : 6000, a); if (!ok) httpd_resp_set_status(q, "500 Internal Server Error"); return httpd_resp_sendstr(q, a.empty() ? ok ? "ok" : "it did not work" : a.c_str()); }
+    else if (w == "ac" || w == "timer" || w == "mac" || w == "restart" || w == "talk" || w == "line" || w == "tell" || w == "model" || w == "config" || w == "update") { std::string a; const bool ok = r->wish_soon_(w, v, w == "tell" ? 25000 : 6000, a); if (!ok) httpd_resp_set_status(q, "500 Internal Server Error"); return httpd_resp_sendstr(q, a.empty() ? ok ? "ok" : "it did not work" : a.c_str()); }
     else if (w == "trial") r->trial_ = atoi(v.c_str()) > 0 ? (now_ms() + 1000 * std::min(900, atoi(v.c_str()))) | 1 : 0;      // trial 60: for a minute it only notes when it heard its name
     else if (w == "talker") { r->only_ = v.empty() ? -1 : atoi(v.c_str()); r->sound_.hush(); }
     else if (w == "signal" && !v.empty()) signal(r->sound_, v[0]); else return httpd_resp_sendstr(q, "?");

@@ -10,6 +10,8 @@ object RowletJson {
         linkMode: LinkMode,
         previousTalks: List<TalkItem> = emptyList(),
         previousTalksKnown: Boolean = false,
+        previousNotes: List<NoteItem> = emptyList(),
+        previousNotesKnown: Boolean = false,
     ): RowletSnapshot {
         val last = json.optJSONObject("last")
         val acObj = json.optJSONObject("ac_state")
@@ -103,6 +105,16 @@ object RowletJson {
 
         val timers = timersArr?.let { parseTimers(it) } ?: emptyList()
         val talks = if (talksArr != null) parseTalks(talksArr) else previousTalks
+        val notesArr = if (json.has("notes") && !json.isNull("notes")) json.optJSONArray("notes") else null
+        val notesObj = if (notesArr == null && json.has("notes") && !json.isNull("notes")) json.optJSONObject("notes") else null
+        val notes = when {
+            notesArr != null -> parseNotesArray(notesArr)
+            notesObj != null -> parseNotesObject(notesObj)
+            else -> previousNotes
+        }
+        val notesQueued = json.optInt("notes_queued", 0).coerceAtLeast(0)
+        val configState = json.optJSONObject("config")?.let { parseConfig(it) }
+        val updateState = json.optJSONObject("update")?.let { parseUpdate(it) }
 
         val rawMood = json.optString("mood", "idle")
         val mutedVal = if (json.has("muted") && !json.isNull("muted")) json.optBoolean("muted") else {
@@ -167,6 +179,11 @@ object RowletJson {
             timers = timers,
             talksKnown = talksArr != null || previousTalksKnown,
             talks = talks,
+            notesKnown = notesArr != null || notesObj != null || previousNotesKnown,
+            notes = notes,
+            notesQueued = notesQueued,
+            config = configState,
+            update = updateState,
             geminiLimit = geminiLimit,
             faceSnapshot = faceBytes,
             faceSeq = if (faceBytes != null) 1 else 0,
@@ -186,15 +203,101 @@ object RowletJson {
                 o.has("end") -> (o.optLong("end", nowSec) - nowSec).toInt()
                 else -> 0
             }.coerceAtLeast(0)
+            val ringing = o.optBoolean("ringing", false) ||
+                o.optString("state", "").equals("ringing", ignoreCase = true) ||
+                o.optString("status", "").equals("ringing", ignoreCase = true) ||
+                o.optString("kind", "").equals("ringing", ignoreCase = true)
             out.add(
                 TimerItem(
                     id = o.optInt("id", i + 1),
                     label = o.optString("label", "Timer").ifBlank { "Timer" },
                     remainingSec = rem,
+                    name = o.optString("name", ""),
+                    kind = o.optString("kind", ""),
+                    device = o.optString("device", ""),
+                    goal = o.optString("goal", ""),
+                    endSec = o.optLong("end", 0L),
+                    words = o.optString("words", ""),
+                    why = o.optString("why", ""),
+                    ringing = ringing,
                 )
             )
         }
-        return out.sortedBy { it.remainingSec }
+        return out.sortedWith(compareByDescending<TimerItem> { it.ringing }.thenBy { it.remainingSec })
+    }
+
+    fun parseConfig(o: JSONObject): RowletConfigState = RowletConfigState(
+        version = o.optInt("version", 0),
+        normal = o.optBoolean("normal", o.optInt("version", 0) == 0),
+        trial = o.optBoolean("trial", false),
+        badTalks = o.optInt("bad_talks", 0),
+        rolledBack = o.optInt("rolled_back", 0),
+        ear1 = if (o.has("ear1") && !o.isNull("ear1")) o.optDouble("ear1") else null,
+        ear2 = if (o.has("ear2") && !o.isNull("ear2")) o.optDouble("ear2") else null,
+        weak = if (o.has("weak") && !o.isNull("weak")) o.optDouble("weak") else null,
+        weakPerHour = if (o.has("weak_per_hour") && !o.isNull("weak_per_hour")) o.optInt("weak_per_hour") else null,
+        weakGapS = if (o.has("weak_gap_s") && !o.isNull("weak_gap_s")) o.optInt("weak_gap_s") else null,
+        lastError = o.optString("last_error", ""),
+    )
+
+    fun parseUpdate(o: JSONObject): RowletUpdateState = RowletUpdateState(
+        running = o.optInt("running", 0),
+        available = o.optBoolean("available", false),
+        version = o.optInt("version", 0),
+        note = o.optString("note", ""),
+        sizeBytes = o.optLong("size", 0L),
+        state = o.optString("state", "idle").ifBlank { "idle" },
+        progress = o.optInt("progress", 0).coerceIn(0, 100),
+        piecesDone = o.optInt("pieces_done", 0).coerceAtLeast(0),
+        piecesTotal = o.optInt("pieces_total", 0).coerceAtLeast(0),
+        rollbackPending = o.optBoolean("rollback_pending", false),
+        blocked = o.optInt("blocked", 0),
+        lastError = o.optString("last_error", ""),
+    )
+
+    fun parseNotesArray(arr: JSONArray): List<NoteItem> {
+        val cutoff = (System.currentTimeMillis() / 1000L) - 3600L
+        val out = ArrayList<NoteItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val at = o.optLong("at", 0L)
+            if (at >= cutoff) {
+                out.add(
+                    NoteItem(
+                        id = o.optString("id", "n${at}_$i"),
+                        atSec = at,
+                        kind = o.optString("kind", "ear"),
+                        text = o.optString("text", ""),
+                        ms = if (o.has("ms") && !o.isNull("ms")) o.optInt("ms") else null,
+                    )
+                )
+            }
+        }
+        return out.sortedByDescending { it.atSec }
+    }
+
+    fun parseNotesObject(obj: JSONObject?): List<NoteItem> {
+        if (obj == null) return emptyList()
+        val cutoff = (System.currentTimeMillis() / 1000L) - 3600L
+        val out = ArrayList<NoteItem>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val o = obj.optJSONObject(k) ?: continue
+            val at = o.optLong("at", 0L)
+            if (at >= cutoff) {
+                out.add(
+                    NoteItem(
+                        id = k,
+                        atSec = at,
+                        kind = o.optString("kind", "ear"),
+                        text = o.optString("text", ""),
+                        ms = if (o.has("ms") && !o.isNull("ms")) o.optInt("ms") else null,
+                    )
+                )
+            }
+        }
+        return out.sortedByDescending { it.atSec }
     }
 
     fun parseTalks(arr: JSONArray): List<TalkItem> {

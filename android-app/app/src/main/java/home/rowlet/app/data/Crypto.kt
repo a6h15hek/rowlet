@@ -57,6 +57,36 @@ object Crypto {
         return hmacSha256Hex(key, canonicalCommand(id, ts, nonce, speak, cmd, arg))
     }
 
+    /**
+     * Canonical config signature matching ../rowlet-next/NEEDS-FOR-PHONE.md:
+     *   config|<version>\n
+     *   <sorted_key>=<value>\n
+     * Floats formatted with exactly 2 decimals, ints as base-10.
+     */
+    fun canonicalConfig(version: Int, values: Map<String, Any>): String {
+        val sb = StringBuilder()
+        sb.append("config|").append(version).append('\n')
+        values.keys.sorted().forEach { k ->
+            val v = values[k] ?: return@forEach
+            when {
+                k == "rules" && v is String -> {
+                    val bytes = v.toByteArray(Charsets.UTF_8)
+                    sb.append("rules:").append(bytes.size).append('=').append(v).append('\n')
+                }
+                v is Double || v is Float -> {
+                    val d = (v as Number).toDouble()
+                    sb.append(k).append('=').append(String.format(java.util.Locale.US, "%.2f", d)).append('\n')
+                }
+                else -> sb.append(k).append('=').append(v).append('\n')
+            }
+        }
+        return sb.toString()
+    }
+
+    fun signConfig(key: String, version: Int, values: Map<String, Any>): String {
+        return hmacSha256Hex(key, canonicalConfig(version, values))
+    }
+
     private fun ByteArray.toHex(): String {
         val chars = "0123456789abcdef"
         val out = CharArray(size * 2)

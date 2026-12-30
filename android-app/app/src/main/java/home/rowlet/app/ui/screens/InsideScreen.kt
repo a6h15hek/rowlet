@@ -2,6 +2,7 @@ package home.rowlet.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,6 +29,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,13 +41,18 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import home.rowlet.app.data.LinkMode
+import home.rowlet.app.data.NoteItem
 import home.rowlet.app.data.RowletSnapshot
 import home.rowlet.app.ui.components.CompactChip
 import home.rowlet.app.ui.theme.LocalRowletPalette
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun InsideScreen(
@@ -187,6 +198,13 @@ fun InsideScreen(
             }
         }
 
+        // Notes of the last hour (from /devices/main/notes)
+        NotesLastHourCard(
+            notes = snap.notes,
+            notesKnown = snap.notesKnown,
+            notesQueued = snap.notesQueued,
+        )
+
         // Quick Controls
         Surface(shape = RoundedCornerShape(18.dp), color = p.surface, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -223,6 +241,108 @@ fun InsideScreen(
             }
         }
     }
+}
+
+@Composable
+private fun NotesLastHourCard(
+    notes: List<NoteItem>,
+    notesKnown: Boolean,
+    notesQueued: Int,
+) {
+    val p = LocalRowletPalette.current
+    var filterKind by remember { mutableStateOf("all") }
+    val kinds = listOf("all", "ear", "error", "heard", "said", "action", "timer", "mac", "start")
+    val filtered = if (filterKind == "all") notes else notes.filter { it.kind.equals(filterKind, ignoreCase = true) }
+
+    Surface(shape = RoundedCornerShape(18.dp), color = p.surface, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("NOTES (LAST HOUR)", style = MaterialTheme.typography.labelMedium, color = p.textMuted)
+                val badge = buildString {
+                    append("${notes.size}")
+                    if (notesQueued > 0) append(" · $notesQueued queued")
+                }
+                Text(badge, style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                kinds.forEach { k ->
+                    val accent = when (k) {
+                        "error" -> p.error
+                        "ear" -> p.warm
+                        else -> p.cool
+                    }
+                    CompactChip(
+                        text = if (k == "all") "All" else k,
+                        selected = filterKind == k,
+                        accent = accent,
+                        onClick = { filterKind = k },
+                    )
+                }
+            }
+            if (!notesKnown && notes.isEmpty()) {
+                Text("Waiting for notes from Rowlet.", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+            } else if (filtered.isEmpty()) {
+                Text(
+                    if (filterKind == "all") "No notes in the last hour." else "No '$filterKind' notes in the last hour.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = p.textMuted,
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    filtered.take(100).forEach { n ->
+                        val kindColor = when (n.kind.lowercase()) {
+                            "error" -> p.error
+                            "ear" -> p.warm
+                            "said", "action" -> p.cool
+                            else -> p.textSecondary
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = p.bg,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = n.kind.uppercase(),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = kindColor,
+                                        )
+                                        n.ms?.let {
+                                            Text("(${it} ms)", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+                                        }
+                                    }
+                                    Text(formatNoteTime(n.atSec), style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+                                }
+                                Text(n.text, style = MaterialTheme.typography.bodySmall, color = p.textPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatNoteTime(sec: Long): String {
+    if (sec <= 0L) return ""
+    return SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(sec * 1000L))
 }
 
 @Composable

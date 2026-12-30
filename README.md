@@ -96,6 +96,7 @@ A tiny extension that only touches YouTube. Pause takes less than 10 thousandths
 | Pause and go on, music on the Mac | 0.003 to 0.011 s |
 | A song by its name, search included | 1.0 to 4.4 s |
 | A command from the phone over the internet, and back | 0.3 s |
+| Updates stopped at 1,000 random places (on a computer): left without a program | 0 |
 
 [All numbers, and how they were measured](docs/11-numbers.md)
 
@@ -133,7 +134,7 @@ cd tools/bench
 |---|---|
 | **Understand it** | [How it works](docs/01-how-it-works.md) · [The name "Lexa"](docs/05-the-name.md) · [The face](docs/06-the-face.md) · [Memory and timers](docs/07-memory-and-timers.md) · [Privacy and safety](docs/13-privacy.md) |
 | **Build it** | [Hardware](docs/02-hardware.md) · [Build](docs/03-build.md) · [Program](docs/04-program.md) · [Infrared](docs/08-infrared.md) |
-| **Use it** | [Examples](docs/12-examples.md) · [Mac and Chrome](docs/09-mac-app.md) · [Phone](docs/10-phone-app.md) |
+| **Use it** | [Examples](docs/12-examples.md) · [Mac and Chrome](docs/09-mac-app.md) · [Phone](docs/10-phone-app.md) · [Updates](docs/15-updates.md) |
 | **Look closer** | [All numbers](docs/11-numbers.md) · [What I learned](docs/14-lessons.md) |
 
 ## What is in this repository

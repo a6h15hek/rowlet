@@ -38,17 +38,62 @@ static bool foreign(const std::string &s) {
 /// the little signal for "I listen", and then a moment, so that it does not hear itself
 void Rowlet::signal_and_wait_() { signal(sound_, 'c'); const uint32_t a = now_ms(); vTaskDelay(pdMS_TO_TICKS(100)); while (sound_.ringing() && now_ms() - a < 700) vTaskDelay(pdMS_TO_TICKS(10)); vTaskDelay(pdMS_TO_TICKS(170)); }
 
+/// Checks whether it is safe right now to start a firmware update. in_talk: the yes came by voice, the update itself waits until the talk is over
+bool Rowlet::can_update_(std::string &why, bool in_talk) {
+  bool timer_soon = false;
+  {
+    std::lock_guard<std::mutex> l(m_);
+    const uint32_t s_now = now_s_();
+    for (const auto &q : timers_.list) {
+      if (s_now > 0 && q.end_s <= s_now + 120) { timer_soon = true; break; }
+    }
+  }
+  return Updater::safe_to_start(
+    !in_talk && (phase_ != REST || sound_.speaking()),
+    ringing_.load(),
+    next_.load(),
+    timer_soon,
+    heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+    online_.load(),
+    why);
+}
+
+void Rowlet::apply_pending_config_() {
+  ParsedConfig p;
+  if (!phone_.take_pending_config(p)) return;
+  config_.adopt(p, now_s_(), now_ms());
+  phone_.set_config_state(config_.version(), config_.blocked_version());
+  phone_.ask_state_push();
+  config_dirty_ = true; config_meta_dirty_ = true;
+  changed_at_ = now_ms(); stale_ = true;
+  if (line_.is_open()) { line_.close(); ready_ = false; }
+  const std::string msg = "config v" + std::to_string(p.version) + " applied";
+  log_("%s", msg.c_str());
+  add_note_("action", msg);
+}
+
+void Rowlet::record_config_talk_(bool ok) {
+  const std::string rb = config_.note_talk_result(ok);
+  if (rb.empty()) return;
+  phone_.set_config_state(config_.version(), config_.blocked_version());
+  phone_.ask_state_push();
+  config_dirty_ = true; config_meta_dirty_ = true;
+  changed_at_ = now_ms(); stale_ = true;
+  log_("%s", rb.c_str());
+  add_note_("error", rb);
+}
+
 void Rowlet::brain_() {
   while (!online_) { Event e; if (xQueueReceive(events_, &e, pdMS_TO_TICKS(200)) == pdTRUE) signal(sound_, 'f'); }
   for (;;) {
-    mac_news_(); Event e; if (xQueueReceive(events_, &e, pdMS_TO_TICKS(line_.is_open() ? 10 : 100)) == pdTRUE) {
-      if (e.what == NAME && trial()) { log_("trial: %s", e.weak ? "it would check silently" : e.last ? "it would listen now (the name came last)" : "it would listen now (the name)"); continue; }
+    mac_news_(); apply_pending_config_(); Event e; if (xQueueReceive(events_, &e, pdMS_TO_TICKS(line_.is_open() ? 10 : 100)) == pdTRUE) {
+      if (e.what == NAME && trial()) { log_("trial: %s", e.weak ? "it would check silently" : e.last ? "it would listen now (the name came last)" : "it would listen now (the name)"); add_note_("ear", e.weak ? "trial: would check silently" : e.last ? "trial: ear 2 would listen" : "trial: ear 1 would listen"); continue; }
       const bool soft = e.what != TEXT && !e.weak && mac_.plays && mac_.here(); if (soft) mac_.hint("~quiet");                                // the music on the Mac becomes low, so that I hear you
       converse_(e); if (soft || softened_) mac_.hint("~back"); softened_ = false; rest_after_(e.what <= TEXT); continue; }
     if (std::shared_ptr<Wish> *p; xQueueReceive(wishes_, &p, 0) == pdTRUE) { auto w = *p; delete p; wish_(*w); rest_after_(w->cmd == "say" || w->cmd == "tell"); w->done = true; continue; }
     if (line_.is_open()) { Turn t; const int r = line_.hear(40); if (r > 0) message_(t); if (r < 0 || t.leave) { line_.close(); ready_ = false; } }
     // the Mac came or went: what was said about it before is not true any more, so the next talk starts with the new state
-    const uint8_t mac = !mac_.known() ? 0 : mac_.here() ? 2 : 1; if (mac == mac_told_) mac_change_ = 0; else if (!mac_change_) mac_change_ = now_ms() | 1; else if (now_ms() - mac_change_ > (mac == 2 ? 200 : 8000)) { mac_told_ = mac; mac_change_ = 0; const char *w = mac == 2 ? "online" : mac ? "offline" : "not connected"; log_("the Mac is %s", w); happened_("mac", std::string("the Mac is ") + w + " now"); }
+    const uint8_t mac = !mac_.known() ? 0 : mac_.here() ? 2 : 1; if (mac == mac_told_) mac_change_ = 0; else if (!mac_change_) mac_change_ = now_ms() | 1; else if (now_ms() - mac_change_ > (mac == 2 ? 200 : 8000)) { mac_told_ = mac; mac_change_ = 0; const char *w = mac == 2 ? "online" : mac ? "offline" : "not connected"; log_("the Mac is %s", w); happened_("mac", std::string("the Mac is ") + w + " now"); add_note_("mac", std::string("Mac is ") + w); }
     ready_for_the_next_();
   }
 }
@@ -111,6 +156,42 @@ void Rowlet::wish_(Wish &w) {
   else if (w.cmd == "mute") { const bool off = a.empty() ? !sound_.muted : a == "1"; sound_.muted = off; log_("microphones %s", off ? "off" : "on"); w.ok = true; w.reply = off ? "the microphones are off" : "the microphones are on"; }
   else if (w.cmd == "talk") { chat_ = a == "1"; cuts_ = 0; w.ok = true; w.reply = chat_ ? "talk mode is on" : "talk mode is off"; if (chat_) { Event e{BUTTON, sound_.heard}; xQueueSend(events_, &e, 0); } }
   else if (w.cmd == "model") model_choice_(a, w);
+  else if (w.cmd == "config") {
+    if (a == "normal") {
+      config_.reset_normal(phone_.seen_config_version());
+      phone_.set_config_state(0, config_.blocked_version());
+      phone_.ask_state_push();
+      config_dirty_ = true; config_meta_dirty_ = true;
+      changed_at_ = now_ms(); stale_ = true;
+      if (line_.is_open()) { line_.close(); ready_ = false; }
+      add_note_("action", "config reset to normal");
+      w.ok = true; w.reply = "settings reset to normal";
+    } else if (a == "check") {
+      phone_.ask_config_check(); w.ok = true; w.reply = "checking for new settings";
+    } else if (a.empty() || a == "status") {
+      w.ok = true; w.reply = config_.status_json();
+    } else {
+      w.reply = "unknown config command";
+    }
+  }
+  else if (w.cmd == "update") {
+    if (a == "check") {
+      phone_.ask_update_check(); w.ok = true; w.reply = "checking for updates";
+    } else if (a == "status" || a.empty()) {
+      w.ok = true; w.reply = phone_.update_status_json();
+    } else {
+      // Must be an explicit version number from the owner's tap in the app
+      char *end = nullptr;
+      const unsigned long ver = strtoul(a.c_str(), &end, 10);
+      if (!end || *end != '\0' || ver == 0 || ver > 1000000000UL) {
+        w.reply = "bad update version";
+      } else {
+        std::string rep;
+        w.ok = phone_.request_update_install((uint32_t) ver, rep);
+        w.reply = rep;
+      }
+    }
+  }
   else if (w.cmd == "line") { line_.close(); ready_ = false; warm_until_ = (now_ms() + WARM) | 1; tried_at_ = 0; try_wait_ = 300; w.ok = online_; w.reply = w.ok ? "a new line to Google" : "no internet"; }
   else if (w.cmd == "press") { button(false); w.ok = true; } else if (w.cmd == "silent") { quiet_test_ = a == "1"; w.ok = true; } else if (w.cmd == "ping") { w.ok = true; w.reply = "pong"; }
   else if (w.cmd == "restart") { restart_at_ = (now_ms() + 1500) | 1; w.ok = true; w.reply = "Rowlet restarts now"; }
@@ -133,13 +214,14 @@ std::string Rowlet::answers_text_() {
 /// Every talk is a new one for Google. So that this costs no time, the line for the next talk is opened right after the last one, with everything that is true now.
 /// If something changes in the meantime (somebody uses a remote control, the Mac goes to sleep), it is opened again
 void Rowlet::ready_for_the_next_() {
+  if (!google_ok_ && online_ && !warm_until_ && phone_.update_unproven()) { warm_until_ = (now_ms() + 170000) | 1; log_("a new program: it tries the line to Google"); }
   if (!warm_until_) return; const uint32_t t = now_ms(); if ((int32_t) (t - warm_until_) > 0) { warm_until_ = 0; if (line_.is_open()) line_.close(); ready_ = false; return; }
   if (line_.is_open() && stale_ && t - changed_at_ > 1500) { line_.close(); ready_ = false; }
   if (line_.is_open() || !online_ || key_.empty() || ringing_ || t - tried_at_ < try_wait_) return; tried_at_ = t; stale_ = false; Turn n; n.clear = 84 - sound_.ears.quiet; ahead_ = true; const bool ok = connect_(n); ahead_ = false; tried_at_ = now_ms(); try_wait_ = ok ? 2000 : std::min<uint32_t>(120000, std::max<uint32_t>(8000, try_wait_ * 3));
 }
 
 /// something happened without a talk: it belongs to the memory too
-void Rowlet::happened_(const std::string &kind, const std::string &what) { const uint32_t s = now_s_(); { std::lock_guard<std::mutex> l(m_); memory_.event(s, kind, what); } changed_at_ = now_ms(); stale_ = true; }
+void Rowlet::happened_(const std::string &kind, const std::string &what) { if (kind == "timer") add_note_("timer", what); const uint32_t s = now_s_(); { std::lock_guard<std::mutex> l(m_); memory_.event(s, kind, what); } changed_at_ = now_ms(); stale_ = true; }
 
 /// does the answer say that something was done, after a wish (not after a question)?
 static bool claims(const std::string &heard, const std::string &said) {
@@ -163,8 +245,8 @@ void Rowlet::converse_(Event e) {
   if (e.what == PRESS) { const size_t a = test_text_.find('|'), b = test_text_.find('|', a + 1); if (a != std::string::npos && b != std::string::npos) { const size_t c = test_text_.find('|', b + 1); const int n = atoi(test_text_.c_str() + b + 1), g = c == std::string::npos ? 0 : atoi(test_text_.c_str() + c + 1), old = step_gap_; if (g) step_gap_ = g; const int i = find_(test_text_.substr(0, a), test_text_.substr(a + 1, b - a - 1)); if (i >= 0) { const bool ok = n < 0 ? send_(i, 1, -n) : send_(i, n); log_("test: %d times, gap %d: %s", n, (int) step_gap_, ok ? "sent" : "not sent"); } step_gap_ = old; } test_text_.clear(); return; }
   if (e.what == SPEED) { Block b; const uint32_t t = now_ms(); const int r = web_.ask("speed.cloudflare.com", "/__down?bytes=600000", "", nullptr, b, 700000); const uint32_t ms = now_ms() - t; log_("internet: %u bytes in %u ms, %u kB a second (answer %d)", (unsigned) b.n, (unsigned) ms, (unsigned) (b.n / std::max<uint32_t>(ms, 1)), r); return; }
   if (e.what == BUTTON && sound_.speaking()) { sound_.hush(); return; }
-  if (key_.empty()) { if (e.weak) return; log_("no key yet"); note_("KEY IS MISSING"); feel_(CONFUSED, 3000); signal(sound_, 'f'); vTaskDelay(pdMS_TO_TICKS(3000)); note_(""); return; }
-  if (!online_) { if (e.weak) return; feel_(SAD, 2500); signal(sound_, 'f'); return; }
+  if (key_.empty()) { if (e.weak) return; log_("no key yet"); add_note_("ear", "ear hit dropped: no key"); note_("KEY IS MISSING"); feel_(CONFUSED, 3000); signal(sound_, 'f'); vTaskDelay(pdMS_TO_TICKS(3000)); note_(""); return; }
+  if (!online_) { if (e.weak) return; add_note_("ear", "ear hit dropped: offline"); feel_(SAD, 2500); signal(sound_, 'f'); return; }
   for (bool again = true; again;) {
     again = false; Turn t; t.what = e.what; t.weak = e.weak != 0; weak_turn_ = t.weak; t.t_name = now_ms(); if (!t.weak) sound_.hush(); if (e.what == TEXT) { t.tell = tell_next_; tell_next_ = false; } if (!t.weak && (e.what != TEXT || wish_next_)) { person_at_ = now_ms(); if (e.what != TEXT) stop_ring_("somebody called"); }
     // a call with the name: what was said since a second before belongs to it, so that nothing of "Lexa, turn on ..." is lost
@@ -175,7 +257,7 @@ void Rowlet::converse_(Event e) {
     }
     if (e.what == TEXT) { t.over = t.started = t.sent = true; std::swap(t.text, test_text_); t.t_over = now_ms(); if (wish_next_) { wish_next_ = false; t.wish = true; t.hush = hushed_; t.heard = t.text; } }
     else if (e.last == 1) { t.over = t.tail = true; t.end = sound_.heard; t.t_over = now_ms(); end_pos_ = t.end; if (!t.weak) { phase_ = WAITING; mood_(THINK); feel_(NOTICE, 320); } }      // it is quiet since the name: the sentence is over. Weak hit stays invisible until name_in(heard)
-    else { const bool song = e.what == NAME && mac_.plays && mac_.here(); listen_least_ = song ? (now_ms() + 2600) | 1 : 0;
+    else { const bool song = e.what == NAME && mac_.plays && mac_.here(); listen_least_ = song ? (now_ms() + config_.music_listen_ms()) | 1 : 0;
       verdict_ = Sentence::WAITING; listen_first_ = e.what == NAME ? (song ? 2600 : t.before && !e.last ? LAST_WAIT : 1700) : chat_ ? 12000 : 6000; if (e.what == WHISTLE || e.what == BUTTON) { phase_ = LISTENING; mood_(LISTEN); feel_(NOTICE, 320); signal_and_wait_(); t.from = t.pos = sound_.heard; }      // the end of a whistle and its own signal are no sentence
       listen_start_ = true; phase_ = LISTENING; mood_(LISTEN); if (e.what == NAME) feel_(NOTICE, 320); }
     t.clear = e.clear >= 0 ? e.clear : 84 - sound_.ears.quiet; if (ready_ && t.what != TEXT && t.clear < CLEAR && talk_model_ == TALKERS && choice_ < 0) { line_.close(); ready_ = false; }     // too noisy for the model on this line
@@ -195,13 +277,13 @@ void Rowlet::converse_(Event e) {
       if (!t.over && !listen_start_) {
         const int v = verdict_; if (v == Sentence::DONE) { t.over = true; t.end = over_at_; end_pos_ = t.end; t.t_over = now_ms(); phase_ = WAITING; mood_(THINK); log_("sentence over, %d numbers not sent yet", (int) (t.end - t.pos)); }
         else if (v == Sentence::NOTHING) {
-          if (asked) { log_("nobody said anything"); chat_ = false; if (t.started) { line_.close(); ready_ = false; } return; }
+          if (asked) { log_("nobody said anything"); add_note_("ear", "ear hit: nothing said after name"); chat_ = false; if (t.started) { line_.close(); ready_ = false; } return; }
           if (t.before && !e.last) { t.over = t.tail = true; t.end = over_at_; end_pos_ = t.end; t.t_over = now_ms(); phase_ = WAITING; mood_(THINK); log_("nothing came after the name: the sentence before it counts, %.1f s", t.before / 1000.0f); continue; }
           asked = true; signal_and_wait_(); t.pos = sound_.heard; verdict_ = Sentence::WAITING; listen_first_ = 5000; listen_least_ = 0; listen_start_ = true;                     // only "Lexa": it shows that it listens, and waits
         }
       }
       // the line to Google
-      if (!ready_ && !connect_(t)) { if (t.weak) { weak_turn_ = false; return; } if (t.over || !online_) { if (!pet_failed_shown_()) feel_(CONFUSED, 3000); signal(sound_, 'f'); return; } vTaskDelay(pdMS_TO_TICKS(300)); if (++t.tries > 4) { signal(sound_, 'f'); return; } continue; }
+      if (!ready_ && !connect_(t)) { if (t.weak) { weak_turn_ = false; return; } if (t.over || !online_) { if (online_ && !key_.empty()) record_config_talk_(false); if (!pet_failed_shown_()) feel_(CONFUSED, 3000); signal(sound_, 'f'); return; } vTaskDelay(pdMS_TO_TICKS(300)); if (++t.tries > 4) { if (online_ && !key_.empty()) record_config_talk_(false); signal(sound_, 'f'); return; } continue; }
       if (!t.t_ready) t.t_ready = now_ms();
       if (!t.text.empty()) { line_.say("{\"realtimeInput\":{\"text\":" + Json::quote(t.text) + "}}"); t.t_sent = now_ms(); t.text.clear(); phase_ = WAITING; mood_(THINK); }
       if (!t.sent && !send_audio_(t)) { ready_ = false; continue; }
@@ -211,18 +293,18 @@ void Rowlet::converse_(Event e) {
       if (r < 0) {
         ready_ = false; log_("line closed: %d %s", line_.code, line_.why.c_str());
         if (t.weak) { weak_turn_ = false; return; }
-        if (t.sound || t.done) { t.done = true; sound_.end(); } else if (++t.tries > 2 || t.what == TEXT) { feel_(CONFUSED, 3000); signal(sound_, 'f'); return; } else { if (has(line_.why, "quota")) rest_(*talk_model_, 60000); t.pos = t.from; t.started = t.sent = false; continue; }     // everything once more
+        if (t.sound || t.done) { t.done = true; sound_.end(); } else if (++t.tries > 2 || t.what == TEXT) { add_note_("error", "line closed: " + line_.why); record_config_talk_(false); feel_(CONFUSED, 3000); signal(sound_, 'f'); return; } else { if (has(line_.why, "quota")) rest_(*talk_model_, 60000); t.pos = t.from; t.started = t.sent = false; continue; }     // everything once more
       }
       if (t.sound && phase_ != ANSWERING && !t.silent) { phase_ = ANSWERING; mood_(SPEAK); }
       if (t.wait_until && !t.done && (int32_t) (now_ms() - t.wait_until) > 0) { t.done = true; sound_.end(); }   // an action was done and nothing more is said about it
       // a long sentence takes Google longer. "not heard" says nothing about the limit of a model: it only waits a minute (tired), and never all of them at once (see connect_)
-      const uint32_t heard_ms = (t.end - t.from) / 16, patience = std::min<uint32_t>(6000, (t.began ? 3200 : 1600) + (heard_ms > 4000 && heard_ms < 60000 ? (heard_ms - 4000) * 2 / 5 : 0));
+      const uint32_t heard_ms = (t.end - t.from) / 16, patience = std::min<uint32_t>(config_.patience_max_ms(), (t.began ? config_.patience_began_ms() : config_.patience_ms()) + (heard_ms > 4000 && heard_ms < 60000 ? (heard_ms - 4000) * 2 / 5 : 0));
       if (t.sent && !t.alive && !t.sound && !t.done && t.what != TEXT && now_ms() - t.t_sent > patience && t.tries < 3) {
         log_("%s did not hear it, the next one (%s)", talk_model_->id, line_.left().c_str()); t.tries++; line_.close(); ready_ = false; tired_(*talk_model_); t.pos = t.from; t.started = t.sent = t.began = false; continue;
       }
       if (t.sound && !t.done && sound_.waiting_ms() == 0 && now_ms() - t.t_last > 6000) { log_("the answer stopped in the middle"); t.done = true; sound_.end(); }
       if (t.sent && !t.sound && !t.done && !t.wait_until && now_ms() - std::max(t.t_sent, line_.used) > (t.t_action ? 14000 : 7000)) {
-        log_("no answer (%s)", line_.left().c_str()); line_.close(); ready_ = false; if (t.weak) { weak_turn_ = false; return; } if (!t.t_action && t.what != TEXT && ++t.tries < 3) { tired_(*talk_model_); t.pos = t.from; t.started = t.sent = t.began = false; continue; } feel_(CONFUSED, 3000); signal(sound_, 'f'); return;
+        log_("no answer (%s)", line_.left().c_str()); line_.close(); ready_ = false; if (t.weak) { weak_turn_ = false; return; } if (!t.t_action && t.what != TEXT && ++t.tries < 3) { tired_(*talk_model_); t.pos = t.from; t.started = t.sent = t.began = false; continue; } add_note_("error", "no answer from model"); record_config_talk_(false); feel_(CONFUSED, 3000); signal(sound_, 'f'); return;
       }
       if (t.done && !sound_.speaking()) break;
     }
@@ -234,7 +316,7 @@ void Rowlet::converse_(Event e) {
       char b[420]; snprintf(b, sizeof(b), "{\"model\":\"%s\",\"line_ready_ms\":%d,\"spoken_ms\":%d,\"sent_ms\":%d,\"action_ms\":%d,\"first_sound_ms\":%d,\"heard\":", talk_model_ ? talk_model_->id : "", (int) (t.t_ready - t.t_name), (int) (t.t_over - t.t_name), t.t_sent ? (int) (t.t_sent - t.t_over) : -1, t.t_action ? (int) (t.t_action - t.t_sent) : -1, t.t_sound ? (int) (t.t_sound - t.t_sent) : -1);
       std::lock_guard<std::mutex> l(m_); last_ = std::string(b) + Json::quote(t.heard) + ",\"said\":" + Json::quote(t.said) + "}";
     }
-    if (t.sound && talk_model_) count_answer(talk_model_ - TALKERS, now_s_()); said_last_ = t.said; log_("heard '%s' said '%s' | ready %d ms, over %d ms, first sound %d ms after it was sent", t.heard.c_str(), t.said.c_str(), (int) (t.t_ready - t.t_name), (int) (t.t_over - t.t_name), t.t_sound ? (int) (t.t_sound - t.t_sent) : -1);
+    if (t.sound && talk_model_) count_answer(talk_model_ - TALKERS, now_s_()); record_config_talk_(t.sound || !t.calls.empty() || t.silent); said_last_ = t.said; log_("heard '%s' said '%s' | ready %d ms, over %d ms, first sound %d ms after it was sent", t.heard.c_str(), t.said.c_str(), (int) (t.t_ready - t.t_name), (int) (t.t_over - t.t_name), t.t_sound ? (int) (t.t_sound - t.t_sent) : -1);
     if (t.sound && t.numbers && talk_model_) { log_("voice: %.1f s came in %.1f s, pieces up to %d ms late, reserve %u ms, %u gaps. Its own voice arrives with %.0f dB, %.0f dB below the speaker are left", t.numbers / 24000.0f, (t.t_piece - t.t_sound) / 1000.0f, t.uneven, (unsigned) talk_model_->uneven + 70, (unsigned) (sound_.late - t.late), sound_.ears.own_top, -sound_.ears.leak); if (t.numbers > 24000) talk_model_->uneven = std::min<uint32_t>(930, std::max<uint32_t>(150, t.uneven > (int) talk_model_->uneven ? t.uneven : (talk_model_->uneven * 3 + t.uneven) / 4)); }
     if (t.calls.empty() && (t.what != TEXT || t.wish) && claims(wish_of_(t), t.said)) mend_(t);
     after_(t); remember_talk_(t); { std::unique_lock<std::mutex> l(m_); if (!teach_names_.empty()) { l.unlock(); teach_(); return; } } if (aim_next_) { aim_(aim_next_.exchange(0)); return; }
@@ -267,12 +349,12 @@ bool Rowlet::connect_(Turn &t) {
     if (only_ >= 0 && i != only_) continue; Model &m = TALKERS[i]; if (ahead_ && events_ && uxQueueMessagesWaiting(events_)) return false; if (m.rest_until && (int32_t) (now_ms() - m.rest_until) < 0) continue; talk_model_ = &m; model_(m.tag); const uint32_t a = now_ms(); if (!line_.open(HOST)) { log_("%s", line_.why.c_str()); return false; }
     const uint32_t b = now_ms(); if (!line_.talk(LIVE, "x-goog-api-key: " + key_ + "\r\n")) { log_("%s", line_.why.c_str()); return false; }
     greet_(m); const uint32_t c = now_ms(); int r = 0; while (r == 0 && now_ms() - c < 9000) r = line_.hear(100);
-    if (r > 0 && Json(line_.message().p, line_.message().p + line_.message().n)["setupComplete"]) { ready_ = true; m.rest = 0; log_("line open%s: %s, secure after %u ms, ready after %u ms", ahead_ ? " for the next talk" : "", m.id, (unsigned) (b - a), (unsigned) (now_ms() - a)); return true; }
+    if (r > 0 && Json(line_.message().p, line_.message().p + line_.message().n)["setupComplete"]) { ready_ = true; google_ok_ = true; m.rest = 0; log_("line open%s: %s, secure after %u ms, ready after %u ms", ahead_ ? " for the next talk" : "", m.id, (unsigned) (b - a), (unsigned) (now_ms() - a)); return true; }
     log_("%s refused: %d %s", m.id, line_.code, line_.why.c_str()); const std::string w = line_.why; line_.close();
     if (has(w, "API key") || has(w, "key not valid")) { if (!weak_turn_) note_("KEY DOES NOT WORK"); return false; } rest_(m, has(w, "quota") ? 60000 : 20000);
   }
   { bool any = false; for (Model &m : TALKERS) if (m.tired && (only_ < 0 || &m == &TALKERS[only_])) { m.tired = false; m.rest_until = 0; any = true; } if (any && !t.anew) { t.anew = true; log_("no model is left, so those that only did not hear it get another chance"); const bool r = connect_(t); t.anew = false; return r; } }
-  log_("all models have reached their limit"); if (ahead_ || weak_turn_) return false; mood_(LIMIT); note_("LIMIT REACHED"); vTaskDelay(pdMS_TO_TICKS(2500)); note_(""); return false;
+  log_("all models have reached their limit"); add_note_("error", "all models reached limit"); if (ahead_ || weak_turn_) return false; mood_(LIMIT); note_("LIMIT REACHED"); vTaskDelay(pdMS_TO_TICKS(2500)); note_(""); return false;
 }
 void Rowlet::tired_(Model &m) { m.tired = true; m.rest_until = (now_ms() + 60000) | 1; }
 void Rowlet::rest_(Model &m, uint32_t ms) { m.tired = false; m.rest = std::min<uint32_t>(std::max(ms, m.rest * 3), 3600000); m.rest_until = now_ms() + m.rest; if (!m.rest_until) m.rest_until = 1; log_("%s rests for %u s", m.id, (unsigned) (m.rest / 1000)); }
@@ -281,7 +363,7 @@ bool Rowlet::pet_failed_shown_() { std::lock_guard<std::mutex> l(m_); return pet
 /// the first message to Google: which model, which voice, the rules, and everything it should know right now
 bool Rowlet::greet_(const Model &m) {
   const std::string r = now_text_(); Block b; b.need(24000); b.add(std::string("{\"setup\":{\"model\":\"models/") + m.id + "\",\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":{\"prebuiltVoiceConfig\":{\"voiceName\":" + Json::quote(voice_) + "}}}},\"systemInstruction\":{\"parts\":[{\"text\":\"");
-  for (const char *p : {RULES, r.c_str()}) for (; *p; p++) { if (*p == '"' || *p == '\\') b.add("\\", 1); if (*p == '\n') b.add("\\n", 2); else b.add(p, 1); }
+  for (const char *p : {config_.rules(), r.c_str()}) for (; *p; p++) { if (*p == '"' || *p == '\\') b.add("\\", 1); if (*p == '\n') b.add("\\n", 2); else b.add(p, 1); }
   b.add(std::string("\"}]},\"tools\":")); b.add(ACTIONS, strlen(ACTIONS)); b.add(std::string(",\"realtimeInputConfig\":{\"automaticActivityDetection\":{\"disabled\":true}},\"inputAudioTranscription\":{},\"outputAudioTranscription\":{}}}")); return line_.say(b.p, b.n);
 }
 
@@ -395,16 +477,16 @@ int Rowlet::message_(Turn &t) {
       t.heard += x.text();
       if (t.weak && name_in(t.heard)) { t.weak = false; weak_turn_ = false; person_at_ = now_ms(); stop_ring_("somebody called"); if (mac_.plays && mac_.here()) { mac_.hint("~quiet"); softened_ = true; } phase_ = WAITING; mood_(THINK); feel_(NOTICE, 320); log_("weak hit confirmed: '%s'", t.heard.c_str()); }
     }
-    if (t.what != TEXT && !t.before && !t.sound && foreign(t.heard)) { log_("only noise: '%s'", t.heard.c_str()); if (!t.weak) feel_(CURIOUS, 1200); line_.close(); ready_ = false; return -1; }
+    if (t.what != TEXT && !t.before && !t.sound && foreign(t.heard)) { log_("only noise: '%s'", t.heard.c_str()); add_note_("ear", "not for me (noise)"); if (!t.weak) feel_(CURIOUS, 1200); line_.close(); ready_ = false; return -1; }
     if (Json x = c["outputTranscription"]["text"]; x && t.sent) t.said += x.text();      // before that it is still the end of an answer that was interrupted
     if (!t.sent) return 0;                                                     // still the end of the answer before
     if (t.mute) { if (c["turnComplete"].yes()) t.done = true; return 0; }
     Json parts = c["modelTurn"]["parts"]; for (Json p = parts.first(); p; p = parts.next(p)) if (Json d = p["inlineData"]["data"]) {
-      if (t.weak) { log_("weak hit, not for me (audio): '%s'", t.heard.c_str()); line_.close(); ready_ = false; return -1; }
+      if (t.weak) { log_("weak hit, not for me (audio): '%s'", t.heard.c_str()); add_note_("ear", "not for me (weak hit)"); line_.close(); ready_ = false; return -1; }
       if (t.hush) { t.fresh = true; t.wait_until = 0; if (!t.sound) { t.sound = true; t.t_sound = now_ms(); } continue; }      // the answer goes to the phone as text, nobody has to hear it in the room
       t.fresh = true; t.wait_until = 0; if (!t.sound) {
         if (t.what == NAME && !t.t_action && (only_a_song_(t) || !named_(t.heard, t.before > 0))) {      // once it has done something for you, it also says so, even if Google wrote the name wrongly ("Posit Lektion" was "Pause it, Lexa")
-          log_("not for me: '%s'", t.heard.c_str()); feel_(CURIOUS, 1500); line_.close(); ready_ = false; return -1; }
+          log_("not for me: '%s'", t.heard.c_str()); add_note_("ear", only_a_song_(t) ? "not for me (song)" : "not for me"); feel_(CURIOUS, 1500); line_.close(); ready_ = false; return -1; }
         t.sound = true; t.t_sound = now_ms(); t.late = sound_.late; sound_.begin(std::min<uint32_t>(1000, (talk_model_ ? talk_model_->uneven : 300) + 70)); sound_.stop_notes(); log_("first sound, %d ms after it was sent", (int) (t.t_sound - t.t_sent));
       }
       t.t_piece = now_ms(); t.uneven = std::max(t.uneven, (int) (now_ms() - t.t_sound) - (int) (t.numbers / 24));                      // how much later this piece comes than it is needed
@@ -412,16 +494,16 @@ int Rowlet::message_(Turn &t) {
       from_base64(d.p + 1, d.e - 1, [&](uint8_t v) { if (!odd) lo = v; else { x[k++] = (int16_t) (lo | v << 8); if (k == 256) out(); } odd = !odd; }); out();
     }
     if (c["turnComplete"].yes()) {
-      if (t.weak) { log_("weak hit, not for me (done): '%s'", t.heard.c_str()); line_.close(); ready_ = false; return -1; }
+      if (t.weak) { log_("weak hit, not for me (done): '%s'", t.heard.c_str()); add_note_("ear", "not for me (weak hit)"); line_.close(); ready_ = false; return -1; }
       if (t.more && !t.fresh) { t.more = false; t.wait_until = now_ms() + 3500; } else { t.done = true; sound_.end(); }
     }
   }
   if (Json c = m["toolCall"]["functionCalls"]) {
     if (t.weak) {
       if (name_in(t.heard)) { t.weak = false; weak_turn_ = false; person_at_ = now_ms(); stop_ring_("somebody called"); if (mac_.plays && mac_.here()) { mac_.hint("~quiet"); softened_ = true; } phase_ = WAITING; mood_(THINK); feel_(NOTICE, 320); log_("weak hit confirmed (action): '%s'", t.heard.c_str()); }
-      else { log_("weak hit, not for me (action): '%s'", t.heard.c_str()); line_.close(); ready_ = false; return -1; }
+      else { log_("weak hit, not for me (action): '%s'", t.heard.c_str()); add_note_("ear", "not for me (weak hit)"); line_.close(); ready_ = false; return -1; }
     }
-    if (only_a_song_(t)) { log_("not for me, only a song: '%s'", t.heard.c_str()); line_.close(); ready_ = false; return -1; }
+    if (only_a_song_(t)) { log_("not for me, only a song: '%s'", t.heard.c_str()); add_note_("ear", "not for me (song)"); line_.close(); ready_ = false; return -1; }
     if (t.tell) {                                                              // it says something by itself (a timer is over): the sentence must not switch anything, the program does that
       std::string a; for (Json f = c.first(); f; f = c.next(f)) { log_("no action in this sentence: %s", f["name"].text().c_str()); a += std::string(a.empty() ? "" : ",") + "{\"id\":" + (f["id"] ? f["id"].raw() : std::string("\"\"")) + ",\"name\":" + Json::quote(f["name"].text()) + ",\"response\":" + result("not needed: your program does it by itself. Only say the sentence now") + "}"; }
       line_.say("{\"toolResponse\":{\"functionResponses\":[" + a + "]}}"); t.more = true; t.fresh = false; t.wait_until = 0; if (m["goAway"]) t.leave = true; return 0;
@@ -442,7 +524,12 @@ int Rowlet::message_(Turn &t) {
 
 /// a talk is over: into the memory with it. A copy stays in the small memory that a restart does not clear
 void Rowlet::remember_talk_(const Turn &t) {
-  const uint32_t s = now_s_(); std::string p; { std::lock_guard<std::mutex> l(m_); std::string h = t.what == TEXT && !t.wish ? "" : t.heard; while (!h.empty() && h[0] == ' ') h.erase(0, 1); if (t.before && h.size() > 210) { size_t k = h.size() - 200; while (k < h.size() && ((unsigned char) h[k] & 0xC0) == 0x80) k++; h = "..." + h.substr(k); } memory_.talk(s, h, t.did, t.said); keep_memory(memory_.pack(2500)); }
+  const uint32_t s = now_s_(); std::string p; std::string h; { std::lock_guard<std::mutex> l(m_); h = t.what == TEXT && !t.wish ? "" : t.heard; while (!h.empty() && h[0] == ' ') h.erase(0, 1); if (t.before && h.size() > 210) { size_t k = h.size() - 200; while (k < h.size() && ((unsigned char) h[k] & 0xC0) == 0x80) k++; h = "..." + h.substr(k); } memory_.talk(s, h, t.did, t.said); keep_memory(memory_.pack(2500)); }
+  if (!t.silent && !t.weak) {
+    if (!h.empty()) add_note_("heard", h);
+    if (!t.did.empty()) add_note_("action", t.did);
+    if (!t.said.empty()) add_note_("said", t.said, t.t_sound ? (int) (t.t_sound - t.t_sent) : -1);
+  }
 }
 
 /// what its face does after an answer
@@ -938,6 +1025,24 @@ std::string Rowlet::act_(const std::string &name, const Json &a, Turn &t) {
   }
   if (name == "set_ac") return climate_(a);
   if (name == "ask_mac") { mac_hush_ = t.hush; if (const std::string r = not_the_mac_(a["task"].text(), a["speaker"].text(), wish_of_(t)); !r.empty()) return r; for (auto &c : t.calls) if (c.rfind("ask_mac|", 0) == 0) return result("the Mac has the task already. Once is enough"); std::string where = a["speaker"].text(); if (where.empty() && names_theatre(a["task"].text())) where = "home theatre"; const std::string w = low(a["task"].text()); if (w == "volume up" || w == "volume down") { const Said v = said_in(wish_of_(t)); if (v.goal >= 0) return ask_mac_("volume " + std::to_string(v.goal), where); if (v.step > 0) return ask_mac_(w + " by " + std::to_string(v.step), where); } return ask_mac_(a["task"].text(), where, theatre_on(wish_of_(t))); }
+  if (name == "ask_update") {
+    const uint32_t v = phone_.update_available_version();
+    if (!v) return trouble("no new update is available right now");
+    std::string why;
+    if (!can_update_(why, true)) return trouble("cannot update right now: " + why);
+    phone_.mark_update_asked(v, now_ms());
+    t.asked_update = true;
+    const std::string nt = phone_.update_available_note();
+    return result("Version " + std::to_string(v) + " is ready" + (nt.empty() ? "" : ": " + nt) + ". Ask clearly: Shall I do it now, boss? Do NOT call install_update in this turn.");
+  }
+  if (name == "install_update") {
+    if (t.asked_update) return trouble("wait for the person to say yes first");
+    const uint32_t v = phone_.consume_update_asked(now_ms());
+    if (!v) return trouble("ask the person first with ask_update and wait for a clear yes");
+    std::string why;
+    if (!phone_.request_update_install(v, why, true)) return trouble("cannot start update: " + why);
+    return result("version " + std::to_string(v) + " is loaded after this sentence, that takes about half a minute. Then you start again by yourself. Say it in one short sentence");
+  }
   if (name == "connect_phone") { phone_.open_door(300000); return result("for five minutes a phone can connect now. The person opens the Rowlet app on the phone, in the same Wi-Fi as I am, and taps Connect. Another phone that was connected before is locked out then"); }
   if (name == "connect_mac") { mac_.open_door(180000); return result("for three minutes a Mac can connect now. If the Rowlet app runs on the Mac (two small eyes at the top of the screen), it connects by itself within some seconds"); }
   if (name == "test_ac_signal") { if (!ac_.kind) return trouble("the remote control of the AC is not known yet"); aim_next_ = 40; return result("the test starts as soon as you have finished speaking: I send a signal every two seconds, for up to 80 seconds. Tell the person in one sentence: turn me a little, wait for two signals, turn again, until the AC beeps every time. My button stops the test"); }
@@ -953,7 +1058,7 @@ std::string Rowlet::act_(const std::string &name, const Json &a, Turn &t) {
     // the task whose sentence was just said, and that is not done yet: "no, leave it on"
     if (next_ && (any || id == next_due_.id || (!l1.empty() && has(bare(Timers::display_name(next_due_) + task_of(next_due_)), bare(l1).c_str())))) { next_ = false; log_("the person does not want it: %s", task_of(next_due_).c_str()); happened_("timer", "the person did not want it any more, so you did not " + task_of(next_due_)); return result("it is cancelled: you do not " + task_of(next_due_) + ", everything stays as it is"); }
     // the one that rings, or that rang until the person said the name
-    if (ringing_ || (rang_at_ && (int32_t) (t.t_name - rang_at_) < 1500 && (int32_t) (now_ms() - rang_at_) < 60000)) { const bool it = any || id == ringing_id_ || (!l1.empty() && has(bare(rang_), bare(l1).c_str())); if (it || all) { stop_ring_("it was cancelled"); rang_at_ = 0; bool more; { std::lock_guard<std::mutex> l(m_); more = !timers_.list.empty(); } if (it || !more) return result("the timer that rang is off now. Say only one or two words"); } }
+    if (ringing_ || (rang_at_ && (int32_t) (t.t_name - rang_at_) < 1500 && (int32_t) (now_ms() - rang_at_) < 60000)) { const bool it = any || id == ringing_id_ || (!id && k1 == "alarm") || (!l1.empty() && has(bare(rang_), bare(l1).c_str())); if (it || all) { stop_ring_("it was cancelled"); rang_at_ = 0; bool more; { std::lock_guard<std::mutex> l(m_); more = !timers_.list.empty(); } if (it || !more) return result("the timer that rang is off now. Say only one or two words"); } }
     {
       std::lock_guard<std::mutex> l(m_);
       res = timers_.cancel(id, l1, k1, all);
@@ -973,9 +1078,9 @@ std::string Rowlet::act_(const std::string &name, const Json &a, Turn &t) {
   if (name == "show_feeling") { const int m = mood_by_name(a["feeling"].text().c_str()); if (m < HAPPY) return trouble("unknown feeling"); feel_((Mood) m, 4500); return result("shown"); }
   if (name == "talk_mode") { chat_ = a["on"].yes(); cuts_ = 0; return result(chat_ ? "on. Nobody has to say Lexa now" : "off"); }
   if (name == "set_voice") { const std::string v = a["voice"].text(); if (v.empty() || !has(VOICES, v.c_str())) return trouble(std::string("known voices: ") + VOICES); voice_ = v; save_("voice", v); t.leave = true; return result("ready. The new voice comes with the next talk"); }
-  if (name == "stop") { t.silent = true; chat_ = false; feel_(HAPPY, 1200); return ""; }
-  if (name == "just_called") { t.silent = t.called = true; if (t.bell) t.called = false; return ""; }      // the name alone stopped the bell of a timer: nothing more is meant
-  if (name == "not_for_me") { t.silent = true; feel_(CURIOUS, 1500); return ""; }
+  if (name == "stop") { t.silent = true; chat_ = false; add_note_("ear", "stopped by user"); feel_(HAPPY, 1200); return ""; }
+  if (name == "just_called") { t.silent = t.called = true; add_note_("ear", "only the name was called"); if (t.bell) t.called = false; return ""; }      // the name alone stopped the bell of a timer: nothing more is meant
+  if (name == "not_for_me") { t.silent = true; add_note_("ear", "not for me"); feel_(CURIOUS, 1500); return ""; }
   return trouble("there is no such action");
 }
 

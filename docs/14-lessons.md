@@ -63,3 +63,11 @@ Limits run out at the worst moment. Claude and Gemini on the Mac, three voice mo
 ## Test without the device
 
 The real program runs on a computer, with a pretend Google and a pretend AC. A mistake shows up in a minute instead of in the room at night.
+
+## The update that would have stopped the chip
+
+Updates over the internet passed every test on the computer. On the chip they would have stopped it in the middle: the part that talks with the phone has its working memory in the big, slow memory chip, and that memory cannot be reached while the flash is written. Now a small helper with its own fast memory does the writing. **A test on a computer does not know the limits of the chip.**
+
+## Healthy, but nobody talked
+
+A new program must show within three minutes that it works, also that it reaches Google. But Rowlet opened that line only after the first talk. A good update at night would have been taken back, because nobody said a word. Now a new program tries the line by itself.

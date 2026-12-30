@@ -11,10 +11,20 @@ For Android 8 or later. Kotlin and Jetpack Compose, 2.8 MB.
 | **Rowlet** | the live face, which model answers, who works on the Mac, how much of the limits is left, and a button to hold and talk |
 | **Remote** | AC, soundbar, timers, music, and Rowlet's own loudness, by hand |
 | **Last hour** | what you said, what it did. Older talks are deleted |
-| **Inside** | what it heard last, how fast it was, Wi-Fi, noise in the room, memory |
-| **Check-up** | tests every part and says what is missing, in plain words |
+| **Inside** | what it heard last, how fast it was, Wi-Fi, noise in the room, memory, and the notes of the last hour |
+| **Check-up** | tests every part and says what is missing, in plain words. How sensitive "Lexa" is, and new versions of Rowlet |
 
 **Silent mode:** a wish from the phone is done without a sound in the room, for when somebody sleeps there.
+
+## Timers, notes, sensitivity
+
+<img src="../images/phone-app-2.jpg" width="100%" alt="Three pages: a timer that rings with a big stop button, the notes of the last hour, and the check-up with a new version and the sensitivity">
+
+- **Timers:** a tap on the timers card shows all of them. Give one more or less time, rename it, delete it, or start a new one. A timer that rings has a big **Stop**.
+- **Notes of the last hour:** what Rowlet heard and did, and why it stayed quiet. They lie in your own database and are deleted after one hour.
+- **How sensitive is Lexa:** careful, normal or very sensitive. The change is signed and works after some seconds, without a new program.
+- **A small "?"** stands at a device when Rowlet is not sure if it is on. A tap asks you.
+- **New versions:** [updates over the internet](15-updates.md), only after your tap or your spoken yes.
 
 ## Eight widgets
 
@@ -44,7 +54,7 @@ The face with the last answer, a remote for everything, AC, soundbar, music, tim
 
 If you allow it, wishes can use the phone too: *"where is my phone?"* (it rings), its battery, the torch, and places: *"switch on the AC when I am 2 km from home"*. Your position never leaves the phone. Only the words "home, 2 km" do.
 
-Being built: hands-free talking with the live model, and "what is this?" with the camera.
+Not finished: "what is this?" with the camera. The button stays hidden until it works.
 
 ## The same face
 

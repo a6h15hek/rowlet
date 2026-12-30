@@ -45,6 +45,65 @@ data class TimerItem(
     val id: Int,
     val label: String,
     val remainingSec: Int,
+    val name: String = "",
+    val kind: String = "",
+    val device: String = "",
+    val goal: String = "",
+    val endSec: Long = 0L,
+    val words: String = "",
+    val why: String = "",
+    val ringing: Boolean = false,
+) {
+    val isAlarm: Boolean
+        get() = device.isBlank() && goal.isBlank()
+    val displayName: String
+        get() = name.ifBlank { label }.ifBlank { if (isAlarm) "Alarm" else "Timer" }
+    val actionSummary: String
+        get() = when {
+            ringing -> "Ringing now"
+            words.isNotBlank() -> words
+            device.isNotBlank() && goal.isNotBlank() -> "$device $goal"
+            device.isNotBlank() -> device
+            isAlarm -> "Alarm (rings until stopped)"
+            else -> "Timer"
+        }
+}
+
+data class NoteItem(
+    val id: String,
+    val atSec: Long,
+    val kind: String,
+    val text: String,
+    val ms: Int? = null,
+)
+
+data class RowletConfigState(
+    val version: Int = 0,
+    val normal: Boolean = true,
+    val trial: Boolean = false,
+    val badTalks: Int = 0,
+    val rolledBack: Int = 0,
+    val ear1: Double? = null,
+    val ear2: Double? = null,
+    val weak: Double? = null,
+    val weakPerHour: Int? = null,
+    val weakGapS: Int? = null,
+    val lastError: String = "",
+)
+
+data class RowletUpdateState(
+    val running: Int = 0,
+    val available: Boolean = false,
+    val version: Int = 0,
+    val note: String = "",
+    val sizeBytes: Long = 0L,
+    val state: String = "idle", // idle, available, downloading, verifying, installing, ready, error
+    val progress: Int = 0,
+    val piecesDone: Int = 0,
+    val piecesTotal: Int = 0,
+    val rollbackPending: Boolean = false,
+    val blocked: Int = 0,
+    val lastError: String = "",
 )
 
 data class TalkItem(
@@ -150,6 +209,11 @@ data class RowletSnapshot(
     val timers: List<TimerItem> = emptyList(),
     val talksKnown: Boolean = false,
     val talks: List<TalkItem> = emptyList(),
+    val notesKnown: Boolean = false,
+    val notes: List<NoteItem> = emptyList(),
+    val notesQueued: Int = 0,
+    val config: RowletConfigState? = null,
+    val update: RowletUpdateState? = null,
     val geminiLimit: GeminiLimit? = null,
     val faceSnapshot: ByteArray? = null,
     val faceSeq: Int = 0,

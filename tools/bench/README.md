@@ -29,3 +29,5 @@ A scene is two files: the `.txt` says what happens in the room, the `.json` what
 Afterwards look into `out/`: `notes.txt` is what Rowlet wrote down, `told.txt` is word by word what the model was told, `google.txt` what the pretend Google saw, `mac/session.log` the notes of the Mac.
 
 You need g++, OpenSSL (`libssl-dev`), Python 3 with numpy, and Node.js. All sounds are made up by `sounds.py`. There is nobody's voice in here.
+
+`python3 test_update_bench.py` tries updates over the internet against a pretend database: wrong key, broken and missing pieces, no internet, little memory, the yes by voice, the first start and the way back. Start `./run.sh` with any scene once before, it builds the program.

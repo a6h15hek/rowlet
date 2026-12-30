@@ -76,8 +76,44 @@ const state = {
     weekly: { remaining: 0.72, percent: 72, reset_time: new Date(Date.now() + 5 * 86400 * 1000).toISOString().slice(0, 19) + 'Z', description: '5d' },
   },
   timers: [
-    { id: 1, label: 'Tea', endsAt: Date.now() + 245000 },
+    { id: 1, label: 'Tea', name: 'Tea', kind: 'alarm', device: '', goal: '', words: 'Alarm', why: '', ringing: false, endsAt: Date.now() + 245000 },
+    { id: 2, label: 'AC off', name: 'Bedtime AC', kind: 'device', device: 'AC', goal: 'off', words: 'Turns AC off', why: 'user', ringing: false, endsAt: Date.now() + 1800000 },
   ],
+  notes_queued: 0,
+  notes: [
+    { id: 'n1', at: Math.floor(Date.now() / 1000) - 320, kind: 'start', text: 'Rowlet started (program)' },
+    { id: 'n2', at: Math.floor(Date.now() / 1000) - 185, kind: 'ear', text: 'ear 2 skipped: weak hit rate limit' },
+    { id: 'n3', at: Math.floor(Date.now() / 1000) - 120, kind: 'heard', text: 'Set the AC to 24 degrees' },
+    { id: 'n4', at: Math.floor(Date.now() / 1000) - 119, kind: 'said', text: 'Done, the AC is set to 24 degrees on cool.', ms: 310 },
+    { id: 'n5', at: Math.floor(Date.now() / 1000) - 45, kind: 'mac', text: 'Music volume updated to 55%' },
+  ],
+  config: {
+    version: 0,
+    normal: true,
+    trial: false,
+    bad_talks: 0,
+    rolled_back: 0,
+    ear1: 0.75,
+    ear2: 0.93,
+    weak: 0.50,
+    weak_per_hour: 20,
+    weak_gap_s: 8,
+    last_error: '',
+  },
+  update: {
+    running: 1,
+    available: true,
+    version: 2,
+    note: 'Faster wake word and alarm stop',
+    size: 1480000,
+    state: 'available',
+    progress: 0,
+    pieces_done: 0,
+    pieces_total: 120,
+    rollback_pending: false,
+    blocked: 0,
+    last_error: '',
+  },
   talks: [
     { at: Math.floor(Date.now() / 1000) - 420, heard: 'How warm is it outside?', did: 'weather', said: 'It is 27 degrees and clear.' },
     { at: Math.floor(Date.now() / 1000) - 180, heard: 'Play something calm', did: 'mac: music', said: 'Playing Midnight City on your Mac.' },
@@ -94,8 +130,26 @@ const state = {
 
 function prunedTimers() {
   const now = Date.now();
-  state.timers = state.timers.filter((t) => t.endsAt > now);
-  return state.timers.map((t) => ({ id: t.id, label: t.label, remaining_s: Math.max(0, Math.ceil((t.endsAt - now) / 1000)), end: Math.floor(t.endsAt / 1000) }));
+  state.timers = state.timers.filter((t) => t.ringing || t.endsAt > now);
+  return state.timers.map((t) => ({
+    id: t.id,
+    name: t.name || t.label || 'Timer',
+    label: t.label || t.name || 'Timer',
+    kind: t.kind || (t.device ? 'device' : 'alarm'),
+    device: t.device || '',
+    goal: t.goal || '',
+    words: t.words || (t.device ? `${t.device} ${t.goal}` : 'Alarm'),
+    why: t.why || '',
+    ringing: Boolean(t.ringing),
+    remaining_s: t.ringing ? 0 : Math.max(0, Math.ceil((t.endsAt - now) / 1000)),
+    end: Math.floor(t.endsAt / 1000),
+  }));
+}
+
+function prunedNotes() {
+  const cutoff = Math.floor(Date.now() / 1000) - 3600;
+  state.notes = state.notes.filter((n) => n.at >= cutoff);
+  return state.notes;
 }
 
 function prunedTalks() {
@@ -162,6 +216,10 @@ function buildState() {
     if (state.ringPhoneAt > 0) base.ring_phone_at = state.ringPhoneAt;
     base.timers = prunedTimers();
     base.talks = prunedTalks();
+    base.notes = prunedNotes();
+    base.notes_queued = state.notes_queued;
+    base.config = state.config;
+    if (state.update) base.update = state.update;
     const fb = currentFaceBytes();
     if (fb) base.face = fb.toString('base64');
   }
@@ -350,14 +408,62 @@ function handleDo(body) {
       if (sub === 'add') {
         const secs = Math.max(1, Number(v1) || 60);
         const id = Math.floor(Date.now() % 100000);
-        const lbl = (v2 && v2.trim()) || (v3 ? `${v3}${v4 ? ' ' + v4 : ''}` : 'Timer');
-        state.timers.push({ id, label: lbl, endsAt: Date.now() + secs * 1000 });
+        const dev = (v3 || '').trim();
+        const goal = (v4 || '').trim();
+        const lbl = (v2 && v2.trim()) || (dev ? `${dev}${goal ? ' ' + goal : ''}` : 'Alarm');
+        state.timers.push({
+          id,
+          name: lbl,
+          label: lbl,
+          kind: dev ? 'device' : 'alarm',
+          device: dev,
+          goal,
+          words: dev ? `${dev} ${goal}`.trim() : 'Alarm',
+          why: 'user',
+          ringing: false,
+          endsAt: Date.now() + secs * 1000,
+        });
         return { ok: true, id };
+      } else if (sub === 'edit') {
+        const t = state.timers.find((x) => String(x.id) === v1);
+        if (!t) return { ok: false, error: 'timer not found' };
+        try {
+          const patch = JSON.parse(arg.slice(sub.length + 1 + v1.length + 1));
+          if (typeof patch.delta_seconds === 'number') t.endsAt = Math.max(Date.now() + 1000, t.endsAt + patch.delta_seconds * 1000);
+          if (typeof patch.seconds === 'number') t.endsAt = Date.now() + Math.max(1, patch.seconds) * 1000;
+          if (typeof patch.at === 'number') t.endsAt = patch.at * 1000;
+          if (typeof patch.new_label === 'string' && patch.new_label.trim()) {
+            t.label = patch.new_label.trim();
+            t.name = patch.new_label.trim();
+          }
+          if (typeof patch.device === 'string') t.device = patch.device;
+          if (typeof patch.goal === 'string') t.goal = patch.goal;
+          return { ok: true };
+        } catch {
+          return { ok: false, error: 'bad edit json' };
+        }
       } else if (sub === 'cancel') {
-        state.timers = state.timers.filter((t) => String(t.id) !== v1);
+        if (v1 === 'all') state.timers = [];
+        else state.timers = state.timers.filter((t) => String(t.id) !== v1);
         return { ok: true };
       }
       return { ok: false };
+    }
+    case 'config': {
+      if (arg.trim() === 'normal') {
+        state.config = { ...state.config, version: 0, normal: true, trial: false, ear1: 0.75, ear2: 0.93, last_error: '' };
+        return { ok: true, reply: 'Sensitivity reset to normal.' };
+      }
+      return { ok: false, error: 'bad config arg' };
+    }
+    case 'update': {
+      const u = arg.trim();
+      if (!state.update) return { ok: false, error: 'no update support' };
+      if (u === 'check') return { ok: true, reply: 'Update check complete.' };
+      if (u === 'status') return { ok: true, reply: `state=${state.update.state} ${state.update.progress}%` };
+      state.update.state = 'downloading';
+      state.update.progress = 25;
+      return { ok: true, reply: `Installing v${u}` };
     }
     default:
       return { ok: false, error: '?' };
@@ -418,6 +524,28 @@ const server = http.createServer(async (req, res) => {
     const r = handleDo(body);
     res.writeHead(r.ok ? 200 : 400, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end(r.reply ? r.reply : r.ok ? 'ok' : r.error || '?');
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/config') {
+    try {
+      const j = JSON.parse(body || '{}');
+      state.executed.push({ at: Date.now(), line: `config v${j.version} ${JSON.stringify(j.values)}` });
+      state.config = {
+        ...state.config,
+        version: Number(j.version) || state.config.version + 1,
+        normal: false,
+        trial: true,
+        ear1: j.values?.ear1_limit ?? state.config.ear1,
+        ear2: j.values?.ear2_limit ?? state.config.ear2,
+        last_error: '',
+      };
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('{"ok":true}');
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end('{"ok":false}');
+    }
     return;
   }
 

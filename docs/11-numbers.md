@@ -82,5 +82,6 @@ Eight situations, for example "music plays on the soundbar". Then a short senten
 |---|---|
 | [`tools/bench`](../tools/bench) | the real program with a pretend Google, in 14 scenes. It is built with all checks for memory mistakes |
 | [`tools/timers-test`](../tools/timers-test) | timers and what is on |
+| [`tools/cloud`](../tools/cloud) | updates: signature, 1,000 stops at random places, the way back |
 | `mac-app/test/cases.mjs`, `music-wishes.mjs` | the Mac app |
 | `android-app/bridge/test-*.mjs`, `firebase/test-rules.mjs` | signatures, strangers, cut lines |

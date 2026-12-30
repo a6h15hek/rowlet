@@ -115,6 +115,9 @@ interval:
           static int still = 0; const int n = id(name).is_running() ? id(name_first).is_enabled() + id(name_last).is_enabled() : 0;
           if (n) still = 0; else if (++still == 6) id(name_last).disable();
           id(pet).ears(n);
+          static int sure[2] = {75, 93};      // "How sensitive is Lexa" in the phone app: how sure each ear must be, in percent
+          if (const int a = id(pet).ear_limit(1); a != sure[0]) id(name_first).set_probability_cutoff((sure[0] = a) * 255 / 100);
+          if (const int b = id(pet).ear_limit(2); b != sure[1]) id(name_last).set_probability_cutoff((sure[1] = b) * 255 / 100);
       - if:
           condition: { not: { micro_wake_word.is_running: } }
           then: [ micro_wake_word.start: ]

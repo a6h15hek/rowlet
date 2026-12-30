@@ -36,3 +36,5 @@ tools/timers-test/build/
 
 # fonts that make_fonts.py loads
 firmware/fonts/*.ttf
+tools/bench/*.log
+tools/cloud/build/

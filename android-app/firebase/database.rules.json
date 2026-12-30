@@ -23,6 +23,29 @@
             ".validate": "newData.hasChildren(['at']) && newData.child('at').isNumber()"
           }
         },
+        "notes": {
+          ".read": "auth != null && (auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val() || auth.uid === root.child('devices').child($deviceId).child('phone_uid').val())",
+          ".write": "auth != null && auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val()",
+          ".indexOn": ["at"],
+          "$noteId": {
+            ".validate": "newData.val() === null || (newData.hasChildren(['at', 'kind', 'text']) && newData.child('at').isNumber() && newData.child('kind').isString() && newData.child('kind').val().matches(/^(ear|heard|said|action|timer|mac|error|start)$/) && newData.child('text').isString() && newData.child('text').val().length <= 200 && (!newData.child('ms').exists() || newData.child('ms').isNumber()))"
+          }
+        },
+        "config": {
+          ".read": "auth != null && (auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val() || auth.uid === root.child('devices').child($deviceId).child('phone_uid').val())",
+          ".write": "auth != null && auth.uid === root.child('devices').child($deviceId).child('phone_uid').val()",
+          ".validate": "newData.val() === null || (newData.hasChildren(['version', 'at', 'values', 'sig']) && newData.child('version').isNumber() && newData.child('version').val() >= 1 && newData.child('at').isNumber() && newData.child('values').hasChildren() && newData.child('sig').isString() && newData.child('sig').val().length === 64 && (!newData.child('note').exists() || (newData.child('note').isString() && newData.child('note').val().length <= 200)) && (!newData.child('values').child('rules').exists() || (newData.child('values').child('rules').isString() && newData.child('values').child('rules').val().length <= 16384)))"
+        },
+        "update": {
+          "meta": {
+            ".read": "auth != null && (auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val() || auth.uid === root.child('devices').child($deviceId).child('phone_uid').val())",
+            ".write": false
+          },
+          "pieces": {
+            ".read": "auth != null && auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val()",
+            ".write": "auth != null && auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val() && newData.val() === null"
+          }
+        },
         "cmds": {
           ".read": "auth != null && (auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val() || auth.uid === root.child('devices').child($deviceId).child('phone_uid').val())",
           "$cmdId": {

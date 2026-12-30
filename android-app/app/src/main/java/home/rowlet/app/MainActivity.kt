@@ -381,8 +381,29 @@ class MainActivity : FragmentActivity() {
                             onAddTimer = { secs, label ->
                                 runTimerAction { repo.sendCommand("timer", "add|$secs|$label") }
                             },
+                            onAddTimerFull = { secs, name, device, goal ->
+                                val cleanName = name.replace("|", " ").trim()
+                                runTimerAction { repo.sendCommand("timer", "add|$secs|$cleanName|$device|$goal") }
+                            },
+                            onEditTimer = { id, jsonPatch ->
+                                runTimerAction { repo.sendCommand("timer", "edit|$id|$jsonPatch") }
+                            },
                             onCancelTimer = { id ->
                                 runTimerAction { repo.sendCommand("timer", "cancel|$id") }
+                            },
+                            onCancelAllTimers = {
+                                runTimerAction { repo.sendCommand("timer", "cancel|all") }
+                            },
+                            onConfirmDeviceState = { device, isOn ->
+                                val sentence = when (device) {
+                                    "AC" -> if (isOn) "The AC is on right now" else "The AC is off right now"
+                                    else -> if (isOn) "The home theatre is on right now" else "The home theatre is off right now"
+                                }
+                                if (device == "AC") {
+                                    runAcAction(sentence) { repo.sendCommand("tell", sentence) }
+                                } else {
+                                    runTheatreAction { repo.sendCommand("tell", sentence) }
+                                }
                             },
                         )
 
@@ -411,11 +432,63 @@ class MainActivity : FragmentActivity() {
                             onBack = { currentPage = Page.ROWLET },
                         )
 
-                        Page.CHECKUP -> CheckupScreen(
-                            items = buildCheckupItems(mergedUi.snapshot, mergedUi.paired, fb.checkupRunning),
-                            running = fb.checkupRunning,
-                            reportSentNote = fb.reportNote,
-                            onRunCheckup = {
+                        Page.CHECKUP -> {
+                            val snap = mergedUi.snapshot
+                            val updateBlocked = snap.timers.any { it.ringing || it.remainingSec <= 120 }
+                            CheckupScreen(
+                                items = buildCheckupItems(snap, mergedUi.paired, fb.checkupRunning),
+                                running = fb.checkupRunning,
+                                reportSentNote = fb.reportNote,
+                                appVersion = BuildConfig.VERSION_NAME,
+                                updateState = snap.update,
+                                updateBlockedByTimer = updateBlocked,
+                                configState = snap.config,
+                                reachable = snap.linkMode != LinkMode.UNREACHABLE,
+                                onInstallUpdate = { version ->
+                                    BiometricGate.confirm(
+                                        activity = this@MainActivity,
+                                        title = "Install Rowlet v$version",
+                                        subtitle = "Confirm with your fingerprint to install this update.",
+                                        onApproved = {
+                                            lifecycleScope.launch {
+                                                val r = repo.sendCommand("update", version.toString())
+                                                localFeedback.update {
+                                                    it.copy(reportNote = r.reply.ifBlank { if (r.ok) "Update v$version started." else r.error })
+                                                }
+                                            }
+                                        },
+                                        onDenied = { why ->
+                                            localFeedback.update { it.copy(reportNote = "Update cancelled: $why") }
+                                        },
+                                    )
+                                },
+                                onCheckUpdate = {
+                                    lifecycleScope.launch {
+                                        val r = repo.sendCommand("update", "check")
+                                        localFeedback.update {
+                                            it.copy(reportNote = r.reply.ifBlank { if (r.ok) "Checked for updates." else r.error })
+                                        }
+                                    }
+                                },
+                                onSetSensitivity = { level ->
+                                    lifecycleScope.launch {
+                                        val r = when (level) {
+                                            "careful" -> repo.sendConfig(
+                                                mapOf("ear1_limit" to 0.85, "ear2_limit" to 0.97),
+                                                "Careful sensitivity",
+                                            )
+                                            "sensitive" -> repo.sendConfig(
+                                                mapOf("ear1_limit" to 0.60, "ear2_limit" to 0.88),
+                                                "Very sensitive",
+                                            )
+                                            else -> repo.sendCommand("config", "normal")
+                                        }
+                                        localFeedback.update {
+                                            it.copy(reportNote = r.reply.ifBlank { if (r.ok) "Sensitivity updated." else r.error })
+                                        }
+                                    }
+                                },
+                                onRunCheckup = {
                                 localFeedback.update { it.copy(checkupRunning = true, reportNote = null) }
                                 repo.restartNow()
                                 lifecycleScope.launch {
@@ -478,7 +551,8 @@ class MainActivity : FragmentActivity() {
                                 }
                             },
                             onBack = { currentPage = Page.ROWLET },
-                        )
+                            )
+                        }
 
                         Page.SETTINGS -> SettingsScreen(
                             ui = mergedUi,

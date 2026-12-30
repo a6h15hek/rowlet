@@ -652,20 +652,7 @@ fun RowletHomeScreen(
 
                 Spacer(Modifier.width(18.dp))
 
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(p.surface)
-                        .semantics { contentDescription = "What is this? Take one picture"; role = Role.Button }
-                        .clickable { onCameraAsk() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.CameraAlt, contentDescription = null, tint = p.textSecondary, modifier = Modifier.size(20.dp))
-                }
-
-                Spacer(Modifier.width(12.dp))
-
+                // Camera button hidden while Firebase AI Logic is not switched on yet.
                 Column(modifier = Modifier.width(56.dp)) {
                     AnimatedVisibility(visible = holdListening) {
                         Text(

@@ -342,7 +342,15 @@ class RowletRepository(
                     store.cachedLanIp = hostPart
                 }
                 WidgetNetwork.saveCachedState(context, body, LinkMode.HOME, lastFaceBytes)
-                RowletJson.parseSnapshot(json, LinkMode.HOME)
+                val cur = _uiState.value.snapshot
+                RowletJson.parseSnapshot(
+                    json,
+                    LinkMode.HOME,
+                    previousTalks = cur.talks,
+                    previousTalksKnown = cur.talksKnown,
+                    previousNotes = cur.notes,
+                    previousNotesKnown = cur.notesKnown,
+                )
             }
         } catch (_: Exception) {
             null
@@ -473,6 +481,22 @@ class RowletRepository(
                 }
             }
 
+            // Fetch notes (last hour) — quiet if refused (e.g. rules not yet deployed or permission denied)
+            val notesList = try {
+                val notesReq = Request.Builder()
+                    .url("$db/devices/$dev/notes.json?auth=${URLEncoder.encode(token, "UTF-8")}")
+                    .get()
+                    .build()
+                cloudClient.newCall(notesReq).execute().use { res ->
+                    if (!res.isSuccessful) null else {
+                        val txt = res.body?.string() ?: "null"
+                        if (txt == "null" || txt.isBlank()) emptyList() else RowletJson.parseNotesObject(JSONObject(txt))
+                    }
+                }
+            } catch (_: Exception) {
+                null
+            }
+
             val wasInternet = _uiState.value.snapshot.linkMode == LinkMode.INTERNET
             if (!stateJson.has("gemini_limit") || stateJson.isNull("gemini_limit")) {
                 try {
@@ -495,6 +519,8 @@ class RowletRepository(
                 if (presOnline) LinkMode.INTERNET else LinkMode.UNREACHABLE,
                 previousTalks = talksList ?: _uiState.value.snapshot.talks,
                 previousTalksKnown = talksList != null || _uiState.value.snapshot.talksKnown,
+                previousNotes = notesList ?: _uiState.value.snapshot.notes,
+                previousNotesKnown = notesList != null || _uiState.value.snapshot.notesKnown,
             )
             if (!presOnline) {
                 snap = snap.copy(
@@ -605,7 +631,14 @@ class RowletRepository(
             if (path == "/" && !payload.isNull("data")) {
                 val j = payload.optJSONObject("data") ?: return
                 val cur = _uiState.value.snapshot
-                val snap = RowletJson.parseSnapshot(j, LinkMode.INTERNET, cur.talks, cur.talksKnown)
+                val snap = RowletJson.parseSnapshot(
+                    j,
+                    LinkMode.INTERNET,
+                    previousTalks = cur.talks,
+                    previousTalksKnown = cur.talksKnown,
+                    previousNotes = cur.notes,
+                    previousNotesKnown = cur.notesKnown,
+                )
                 _uiState.update { it.copy(snapshot = snap) }
             }
         } catch (_: Exception) {
@@ -799,6 +832,99 @@ class RowletRepository(
         } catch (e: Exception) {
             CommandResult(ok = false, error = e.message ?: "Pairing error")
         }
+    }
+
+    /**
+     * Send signed config to `/devices/{deviceId}/config` (cloud rules live since 20:13).
+     * Never throws; if refused, returns ok=false quietly.
+     * Note: for "normal", callers send the normal signed command `config normal`.
+     */
+    suspend fun sendConfig(
+        values: Map<String, Double>,
+        note: String,
+    ): CommandResult = withContext(Dispatchers.IO) {
+        val t0 = System.currentTimeMillis()
+        if (forceDemoMode) {
+            return@withContext CommandResult(ok = true, reply = "Saved (example mode)", via = LinkMode.HOME)
+        }
+        val nextVersion = (_uiState.value.snapshot.config?.version ?: 0) + 1
+        val atSec = System.currentTimeMillis() / 1000L
+        val sigKey = if (store.hmacKey.isNotBlank()) store.hmacKey else "fake-lan-key"
+        val sig = Crypto.signConfig(sigKey, nextVersion, values)
+        val valuesJson = JSONObject()
+        values.forEach { (k, v) -> valuesJson.put(k, String.format(Locale.US, "%.2f", v).toDouble()) }
+        val payload = JSONObject().apply {
+            put("version", nextVersion)
+            put("at", atSec)
+            put("note", note.take(200))
+            put("values", valuesJson)
+            put("sig", sig)
+        }
+
+        // Prefer cloud `/devices/{deviceId}/config` when paired
+        if (store.isPaired) {
+            val db = store.firebaseDbUrl
+            val dev = store.deviceId
+            val token = ensureCloudAuth()
+            if (token != null && db.startsWith("https://")) {
+                try {
+                    val req = Request.Builder()
+                        .url("$db/devices/$dev/config.json?auth=${URLEncoder.encode(token, "UTF-8")}")
+                        .put(payload.toString().toRequestBody("application/json".toMediaType()))
+                        .build()
+                    cloudClient.newCall(req).execute().use { res ->
+                        if (res.isSuccessful) {
+                            return@withContext CommandResult(
+                                ok = true,
+                                reply = "Sensitivity sent (v$nextVersion)",
+                                latencyMs = System.currentTimeMillis() - t0,
+                                via = LinkMode.INTERNET,
+                            )
+                        }
+                        return@withContext CommandResult(
+                            ok = false,
+                            error = "Settings refused (${res.code})",
+                            latencyMs = System.currentTimeMillis() - t0,
+                            via = LinkMode.INTERNET,
+                        )
+                    }
+                } catch (e: Exception) {
+                    return@withContext CommandResult(
+                        ok = false,
+                        error = e.message ?: "Network error",
+                        latencyMs = System.currentTimeMillis() - t0,
+                        via = LinkMode.INTERNET,
+                    )
+                }
+            }
+        }
+
+        // Fallback for LAN fake server testing
+        val lanBase = activeLanBaseUrl
+        if (lanBase != null && !forceCloudOnly) {
+            try {
+                val req = Request.Builder()
+                    .url("$lanBase/config")
+                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+                lanClient.newCall(req).execute().use { res ->
+                    if (res.isSuccessful) {
+                        fetchLanState(lanBase)?.let { snap ->
+                            _uiState.update { it.copy(snapshot = snap) }
+                        }
+                        return@withContext CommandResult(
+                            ok = true,
+                            reply = "Sensitivity sent (v$nextVersion)",
+                            latencyMs = System.currentTimeMillis() - t0,
+                            via = LinkMode.HOME,
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        CommandResult(ok = false, error = "Pair phone to send settings", via = LinkMode.UNREACHABLE)
     }
 
     /** Optional helper: fetch bridge apiKey/status over LAN before pairing */
