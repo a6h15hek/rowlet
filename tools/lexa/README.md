@@ -16,7 +16,7 @@ The network is a small one from [microWakeWord](https://github.com/kahrendt/micr
 | 8 | `stream.py`, `real.py`, `check_stream.py` | the test: whole recordings, one after the other, exactly as the chip hears them |
 | 9 | `count.sh` | the test on the real device: your recordings go straight into its ears, without a sound, and it only writes down when it hears its name |
 
-**The second network, for the name as the last word** (`lexa_last.tflite`), was made the same way, with the name at the end of whole sentences: `last.py`.
+**The second network, for the name as the last word** (`lexa_last.tflite`), was made the same way at first, with the name at the end of whole sentences: `last.py`. Today's one is better and has its own scripts: [`second/`](second).
 
 Three rounds of training. Result with a real voice, from 1 metre to the far corner, softly and with the fan on: **61 of 61 heard**, about 0.05 seconds after the word. While people talk all the time it rings by mistake 3 to 4 times an hour. Then Google hears that nobody said the name, and Rowlet stays silent.
 

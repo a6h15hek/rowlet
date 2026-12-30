@@ -68,4 +68,4 @@ For a hard question it asks a bigger text model first and then speaks the answer
 
 Both are watched. If one hangs for 15 seconds, Rowlet starts again and writes down what happened before.
 
-**What it needs:** 1.66 MB of program, and 1.6 ms of every 10 ms for the sound. About 100 kB of the fast memory stay free.
+**What it needs:** 1.69 MB of program, and 1.9 ms of every 10 ms for the sound. About 100 kB of the fast memory stay free.

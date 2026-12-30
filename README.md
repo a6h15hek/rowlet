@@ -84,9 +84,9 @@ A tiny extension that only touches YouTube. Pause takes less than 10 thousandths
 
 ## Does it really work?
 
-<img src="images/score.png" width="100%" alt="Bars with the share of tries that were right. The name first: 61 of 61. The name last after a pause: about 90 percent. Without a pause: 81 of 100 with computer voices, 8 of 25 with a real voice. Short wishes: 37 of 37 and 40 of 41. Sentences next to a loud fan: 6 of 8. Music on YouTube: 20 of 20. Timers: 64 of 64. Widgets: 12 of 12">
+<img src="images/score.png" width="100%" alt="Bars with the share of tries that were right. The name first: 61 of 61. The name last after a pause: about 90 percent. Without a pause, a real voice: 20 of 20 in a quiet room and next to a fan, 0 of 5 with loud music. Short wishes: 37 of 37 and 40 of 41. Sentences next to a loud fan: 6 of 8. Music on YouTube: 20 of 20. Timers: 64 of 64. Widgets: 12 of 12">
 
-**The weak spot is honest too:** the name right behind a sentence, without a pause. A real voice was not heard once, because [the network for it was never switched on](docs/14-lessons.md#an-ear-that-was-never-switched-on). Now the device hears 14 of 25 and starts to listen at 8 of them. A better network is in training. On a computer it hears 23 of the same 25.
+**The hardest one:** the name right behind a sentence, without a pause. A real voice started it 0 times of 25 at first, because [the network for it was never switched on](docs/14-lessons.md#an-ear-that-was-never-switched-on), then 8, and with a new network now **20 of 25**: all 20 in the quiet room and next to the fan, and none of the 5 with loud music. The music is next.
 
 | How fast | |
 |---|---|
@@ -153,7 +153,13 @@ cd tools/bench
 
 | Works | Being built | Ideas |
 |---|---|---|
-| name, whistle and button<br>talk, answers, weather, news<br>AC, soundbar, learned remotes<br>timers, one hour of memory<br>Mac app, Chrome extension<br>phone app with widgets | the name at the end without a pause<br>notes, settings and updates over Firebase<br>live voice and camera through the phone | laughing along when somebody laughs<br>lights and fan at the wall switch |
+| name first or last, whistle and button<br>talk, answers, weather, news<br>AC, soundbar, learned remotes<br>timers, one hour of memory<br>Mac app, Chrome extension<br>phone app with widgets | the name at the end while music plays<br>notes, settings and updates over Firebase<br>live voice and camera through the phone | laughing along when somebody laughs<br>lights and fan at the wall switch |
+
+## Open source
+
+Rowlet is open source under the [MIT licence](LICENSE): use it, change it, share it, also in your own products. Only keep the notice. Ideas, questions and changes are welcome as [issues](https://github.com/a6h15hek/rowlet/issues) and pull requests. A good first one: the control language of your own AC, like [`lg.h`](firmware/components/rowlet/lg.h).
+
+Two parts belong to others and keep their own licence: the echo remover in `echo_speex.c` (BSD) and the letters of the font Nunito (SIL Open Font License). And if you hand out a finished firmware file: ESPHome's program is inside it, and that is [GPLv3](https://github.com/esphome/esphome/blob/dev/LICENSE).
 
 ## Thanks
 

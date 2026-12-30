@@ -74,7 +74,7 @@ void Rowlet::setup() {
 // ---------------------------------------------------------------------------------------------------- every 10 ms, in the sound task
 // A sentence right before the name belongs to it. In ms: how long the name itself is, seen from the moment when it was noticed; the longest pause between the sentence and the name; the pause that divides two sentences;
 // how far back it goes (about 20 words); and how long it has to be quiet after the name, until the name was the last word
-static constexpr uint32_t NAME_LONG = 620, JOIN = 1400, SPLIT = 900, MOST = 10500, SONG = 3200, LAST_QUIET = 520;
+static constexpr uint32_t NAME_LONG = 620, JOIN = 1400, SPLIT = 900, MOST = 10500, SONG = 3200, LAST_QUIET = 520, LAST_LOW = 450; static constexpr float DROP = 12;
 void Rowlet::hear_(int16_t *x, size_t n) {
   if (mic_) mic_->push(x, n); const Ears &e = sound_.ears; levels_[level_n_++ & 255] = (uint8_t) std::max(0.0f, std::min(200.0f, e.level));
   if (e.level > std::max(e.quiet + 34, 88.0f) && slow_level_ < e.level - 22) bang_ = true;            // something fell, a door, a clap
@@ -83,23 +83,45 @@ void Rowlet::hear_(int16_t *x, size_t n) {
     Event q{WHISTLE, sound_.heard}; xQueueSend(events_, &q, 0); }
   if (listen_start_.exchange(false)) { sentence_.first = listen_first_; sentence_.start(); verdict_ = Sentence::WAITING; judge_ = true; }
   talk_before_.add(e.speaking()); if (sound_.making_sound()) own_pos_ = sound_.heard.load();
-  // the name came right behind other words. If it is quiet now, it was the last word of the sentence: "play some music, Lexa". If somebody goes on speaking, it was another word that sounds like it
-  if (const uint32_t m = maybe_at_) { if (e.silent_ms() >= LAST_QUIET) { maybe_at_ = 0; Event q = maybe_; q.last = 1; xQueueSend(events_, &q, 0); } else if (now_ms() - m > 1150) { maybe_at_ = 0; other_word_ = !maybe_last_; } }
+  // the name came right behind other words. If it is quiet now, it was the last word of the sentence: "play some music, Lexa". If somebody goes on speaking, it was another word that sounds like it.
+  // Quiet is also: much softer than the name was. With a fan, music or other people in the room it never gets really silent. For a weak hit while music plays, 600 ms also ends it.
+  if (const uint32_t m = maybe_at_) {
+    const uint32_t elapsed = now_ms() - m; const bool was_weak = maybe_weak_;
+    maybe_low_ = e.level < maybe_top_ - DROP ? maybe_low_ + 10 : std::max(0, maybe_low_ - 40);
+    if (e.silent_ms() >= LAST_QUIET || maybe_low_ >= (int) LAST_LOW || (was_weak && mac_.plays && mac_.here() && elapsed >= 600)) { maybe_at_ = 0; maybe_weak_ = false; Event q = maybe_; q.last = 1; q.weak = was_weak ? 1 : 0; xQueueSend(events_, &q, 0); }
+    else if (elapsed > 1150) { maybe_at_ = 0; maybe_weak_ = false; if (!was_weak) other_word_ = !maybe_last_; }
+  }
   // While music plays, the Mac makes it quiet as soon as somebody calls. That sounds like the end of a sentence, so it listens for a while in any case
   if (judge_) { const auto w = sentence_.add(e); if (const uint32_t u = listen_least_; w == Sentence::DONE && u && (int32_t) (u - now_ms()) > 0) { if (e.speaking()) sentence_.goes_on(); } else { verdict_ = w; if (w >= Sentence::DONE) { over_at_ = sound_.heard.load(); judge_ = false; } } }
+}
+
+bool Rowlet::allow_silent_check_(uint32_t now) {
+  std::lock_guard<std::mutex> l(m_);
+  const uint32_t t = now | 1;
+  if (silent_last_at_ && (int32_t) (t - silent_last_at_) < 8000) return false;
+  int recent = 0;
+  for (uint32_t h : silent_hits_) if (h && (uint32_t) (t - h) < 3600000u) recent++;
+  if (recent >= 20) return false;
+  silent_last_at_ = t; silent_hits_[silent_n_++ % 20] = t;
+  return true;
 }
 
 void Rowlet::called(bool last) {                                                        // from the wake word part. Somebody who calls makes a short pause before the name; in the middle of a sentence it is another word
   const uint32_t t = level_n_; int top = 0; for (uint32_t i = 1; i < 90; i++) top = std::max(top, (int) levels_[(t - i) & 255]); int run = 0, best = 0; for (uint32_t i = 40; i < 170; i++) { if (levels_[(t - i) & 255] < top - 11) best = std::max(best, ++run); else run = 0; }
   const int need = mac_.plays || now_ms() - talked_at_ < 90000 ? 4 : 14;           // with music there is no silence, and in the middle of a talk people are quicker
   Event q{NAME, sound_.heard, top - sound_.ears.quiet}; if (!sound_.making_sound()) { const auto b = talk_before_.look(NAME_LONG, JOIN, SPLIT, MOST); if (b.spoken >= 350) q.back = (mac_.plays && mac_.here()) || b.from + 100 >= MOST ? std::min(b.from, NAME_LONG + SONG) : b.from; }      // music and the television never stop: that is no sentence, only the last seconds can be words for me
+  auto wait = [&](bool weak) { float v = 0; for (uint32_t i = 1; i < 45; i++) v = std::max(v, (float) levels_[(t - i) & 255]); maybe_top_ = v; maybe_low_ = 0; maybe_ = q; maybe_last_ = last; maybe_weak_ = weak; maybe_at_ = now_ms() | 1; };      // how loud the name itself was, without the sentence before it
   if (trial()) log_("trial: ear %d, %.0f dB louder than the room, %u ms of speech up to it, pause before it %d ms", last ? 2 : 1, q.clear, (unsigned) q.back, best * 10);
   if (last) {                                                                 // the second ear finds many words, so it counts only if a sentence ran up to the name and it is quiet afterwards. When the first ear was quicker, nothing is left to do
-    if (mac_.plays && mac_.here()) return;                                     // measured: songs wake it every few minutes, and then the music gets quiet for a moment. With music only the first ear counts
-    if (q.back && q.clear >= 14 && !maybe_at_ && now_ms() - name_at_ > 1800 && phase_ == REST) { maybe_ = q; maybe_last_ = true; maybe_at_ = now_ms() | 1; } return;
+    if (mac_.plays && mac_.here()) {                                          // while music plays, every hit of the second ear goes the weak way: no face, no sound, music stays loud, Gemini decides. At most 1 in 8 s and 20 in an hour
+      if (!q.back || maybe_at_ || now_ms() - name_at_ <= 1800 || phase_ != REST || sound_.making_sound()) return;
+      if (!allow_silent_check_(now_ms())) { log_("weak hit skipped (rate limit)"); return; }
+      q.weak = 1; wait(true); log_("weak hit queued silently (%.0f dB clear, music)", q.clear); return;
+    }
+    if (q.back && q.clear >= 14 && (!maybe_at_ || maybe_weak_) && now_ms() - name_at_ > 1800 && phase_ == REST) wait(false); return;
   }
-  if (best < need && !sound_.making_sound()) { if (q.back) { maybe_ = q; maybe_last_ = false; maybe_at_ = now_ms() | 1; } else { log_("something like Lexa, but in the middle of a sentence (pause %d ms)", best * 10); feel_(CURIOUS, 1500); } return; }
-  maybe_at_ = 0; name_at_ = now_ms(); xQueueSend(events_, &q, 0);
+  if (best < need && !sound_.making_sound()) { if (q.back) wait(false); else { log_("something like Lexa, but in the middle of a sentence (pause %d ms)", best * 10); feel_(CURIOUS, 1500); } return; }
+  maybe_at_ = 0; maybe_weak_ = false; name_at_ = now_ms(); xQueueSend(events_, &q, 0);
 }
 
 void Rowlet::button(bool lng) {

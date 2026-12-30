@@ -42,7 +42,7 @@ After Chrome was closed, YouTube stood still for minutes. The reason was in the 
 
 ## Computer voices are not people
 
-The network for the name at the end of a sentence finds 81 of 100 computer voices, and 19 of 25 sentences of a real one. Real people glue the name to the word before and say it softer. **Test early with real recordings, even if there are only 30.**
+The network for the name at the end of a sentence found 81 of 100 computer voices, and 19 of 25 sentences of a real one. On the device, in a real room, only 14. Real people glue the name to the word before and say it softer. **Test early with real recordings, even if there are only 30.**
 
 ## An ear that was never switched on
 

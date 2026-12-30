@@ -41,9 +41,9 @@ void Rowlet::brain_() {
   while (!online_) { Event e; if (xQueueReceive(events_, &e, pdMS_TO_TICKS(200)) == pdTRUE) signal(sound_, 'f'); }
   for (;;) {
     mac_news_(); Event e; if (xQueueReceive(events_, &e, pdMS_TO_TICKS(line_.is_open() ? 10 : 100)) == pdTRUE) {
-      if (e.what == NAME && trial()) { log_("trial: it would listen now (%s)", e.last ? "the name came last" : "the name"); continue; }
-      const bool soft = e.what != TEXT && mac_.plays && mac_.here(); if (soft) mac_.hint("~quiet");                                // the music on the Mac becomes low, so that I hear you
-      converse_(e); if (soft) mac_.hint("~back"); rest_after_(e.what <= TEXT); continue; }
+      if (e.what == NAME && trial()) { log_("trial: %s", e.weak ? "it would check silently" : e.last ? "it would listen now (the name came last)" : "it would listen now (the name)"); continue; }
+      const bool soft = e.what != TEXT && !e.weak && mac_.plays && mac_.here(); if (soft) mac_.hint("~quiet");                                // the music on the Mac becomes low, so that I hear you
+      converse_(e); if (soft || softened_) mac_.hint("~back"); softened_ = false; rest_after_(e.what <= TEXT); continue; }
     if (std::shared_ptr<Wish> *p; xQueueReceive(wishes_, &p, 0) == pdTRUE) { auto w = *p; delete p; wish_(*w); rest_after_(w->cmd == "say" || w->cmd == "tell"); w->done = true; continue; }
     if (line_.is_open()) { Turn t; const int r = line_.hear(40); if (r > 0) message_(t); if (r < 0 || t.leave) { line_.close(); ready_ = false; } }
     // the Mac came or went: what was said about it before is not true any more, so the next talk starts with the new state
@@ -161,10 +161,10 @@ void Rowlet::converse_(Event e) {
   if (e.what == PRESS) { const size_t a = test_text_.find('|'), b = test_text_.find('|', a + 1); if (a != std::string::npos && b != std::string::npos) { const size_t c = test_text_.find('|', b + 1); const int n = atoi(test_text_.c_str() + b + 1), g = c == std::string::npos ? 0 : atoi(test_text_.c_str() + c + 1), old = step_gap_; if (g) step_gap_ = g; const int i = find_(test_text_.substr(0, a), test_text_.substr(a + 1, b - a - 1)); if (i >= 0) { const bool ok = n < 0 ? send_(i, 1, -n) : send_(i, n); log_("test: %d times, gap %d: %s", n, (int) step_gap_, ok ? "sent" : "not sent"); } step_gap_ = old; } test_text_.clear(); return; }
   if (e.what == SPEED) { Block b; const uint32_t t = now_ms(); const int r = web_.ask("speed.cloudflare.com", "/__down?bytes=600000", "", nullptr, b, 700000); const uint32_t ms = now_ms() - t; log_("internet: %u bytes in %u ms, %u kB a second (answer %d)", (unsigned) b.n, (unsigned) ms, (unsigned) (b.n / std::max<uint32_t>(ms, 1)), r); return; }
   if (e.what == BUTTON && sound_.speaking()) { sound_.hush(); return; }
-  if (key_.empty()) { log_("no key yet"); note_("KEY IS MISSING"); feel_(CONFUSED, 3000); signal(sound_, 'f'); vTaskDelay(pdMS_TO_TICKS(3000)); note_(""); return; }
-  if (!online_) { feel_(SAD, 2500); signal(sound_, 'f'); return; }
+  if (key_.empty()) { if (e.weak) return; log_("no key yet"); note_("KEY IS MISSING"); feel_(CONFUSED, 3000); signal(sound_, 'f'); vTaskDelay(pdMS_TO_TICKS(3000)); note_(""); return; }
+  if (!online_) { if (e.weak) return; feel_(SAD, 2500); signal(sound_, 'f'); return; }
   for (bool again = true; again;) {
-    again = false; Turn t; t.what = e.what; t.t_name = now_ms(); sound_.hush();
+    again = false; Turn t; t.what = e.what; t.weak = e.weak != 0; weak_turn_ = t.weak; t.t_name = now_ms(); if (!t.weak) sound_.hush();
     // a call with the name: what was said since a second before belongs to it, so that nothing of "Lexa, turn on ..." is lost
     t.from = t.pos = e.pos - (e.what == NAME ? 17600 : e.what == AGAIN ? 1600 : 0); bool asked = e.what != NAME; uint32_t goes_on = 0;
     if (e.what == NAME && e.back) {                                            // "play some music, Lexa": the sentence before the name goes along. Not what Rowlet said itself, and not the wish before this one
@@ -172,22 +172,23 @@ void Rowlet::converse_(Event e) {
       if ((int32_t) (t.from - from) > 4800) { t.from = t.pos = from; t.before = (e.pos - from) / 16; }
     }
     if (e.what == TEXT) { t.over = t.started = t.sent = true; std::swap(t.text, test_text_); t.t_over = now_ms(); if (wish_next_) { wish_next_ = false; t.wish = true; t.hush = hushed_; t.heard = t.text; } }
-    else if (e.last == 1) { t.over = t.tail = true; t.end = sound_.heard; t.t_over = now_ms(); end_pos_ = t.end; phase_ = WAITING; mood_(THINK); feel_(NOTICE, 320); }      // it is quiet since the name: the sentence is over
+    else if (e.last == 1) { t.over = t.tail = true; t.end = sound_.heard; t.t_over = now_ms(); end_pos_ = t.end; if (!t.weak) { phase_ = WAITING; mood_(THINK); feel_(NOTICE, 320); } }      // it is quiet since the name: the sentence is over. Weak hit stays invisible until name_in(heard)
     else { const bool song = e.what == NAME && mac_.plays && mac_.here(); listen_least_ = song ? (now_ms() + 2600) | 1 : 0;
       verdict_ = Sentence::WAITING; listen_first_ = e.what == NAME ? (song ? 2600 : t.before && !e.last ? LAST_WAIT : 1700) : chat_ ? 12000 : 6000; if (e.what == WHISTLE || e.what == BUTTON) { phase_ = LISTENING; mood_(LISTEN); feel_(NOTICE, 320); signal_and_wait_(); t.from = t.pos = sound_.heard; }      // the end of a whistle and its own signal are no sentence
       listen_start_ = true; phase_ = LISTENING; mood_(LISTEN); if (e.what == NAME) feel_(NOTICE, 320); }
     t.clear = e.clear >= 0 ? e.clear : 84 - sound_.ears.quiet; if (ready_ && t.what != TEXT && t.clear < CLEAR && talk_model_ == TALKERS && choice_ < 0) { line_.close(); ready_ = false; }     // too noisy for the model on this line
-    log_("talk starts (%s), %.0f dB louder than the room", e.what == NAME ? e.last == 1 ? "the name came last" : e.last == 2 ? "the name, and it goes on" : t.before ? "name, with the sentence before it" : "name" : e.what == WHISTLE ? "whistle" : e.what == BUTTON ? "button" : e.what == TEXT ? "text" : "goes on", t.clear);
+    log_("talk starts (%s), %.0f dB louder than the room", e.what == NAME ? t.weak ? "weak hit, silent check" : e.last == 1 ? "the name came last" : e.last == 2 ? "the name, and it goes on" : t.before ? "name, with the sentence before it" : "name" : e.what == WHISTLE ? "whistle" : e.what == BUTTON ? "button" : e.what == TEXT ? "text" : "goes on", t.clear);
     for (;;) {
       // called again, or the button
       Event n; if (xQueueReceive(events_, &n, 0) == pdTRUE) {
-        if (n.what == BUTTON) { log_("stopped by the button"); sound_.hush(); if (t.sent && !t.done) { line_.close(); ready_ = false; } chat_ = false; return; }
+        if (n.what == BUTTON) { log_("stopped by the button"); sound_.hush(); if (t.sent && !t.done) { line_.close(); ready_ = false; } weak_turn_ = false; chat_ = false; return; }
+        if (t.weak && (n.what == NAME || n.what == WHISTLE || n.what == TEXT)) { log_("weak hit superseded"); line_.close(); ready_ = false; weak_turn_ = false; e = n; again = true; break; }
         if (t.over && (n.what == NAME || n.what == WHISTLE || n.what == TEXT)) { log_("called again"); sound_.hush(); hushed_ = false; e = n; again = true; break; }
       }
-      if (std::shared_ptr<Wish> *p; t.sent && !t.wish && xQueuePeek(wishes_, &p, 0) == pdTRUE && (*p)->cmd != "say" && (*p)->cmd != "tell" && (*p)->cmd != "talk") { xQueueReceive(wishes_, &p, 0); auto w = *p; delete p; w->hush = false; wish_(*w); w->done = true; mood_(t.sound ? SPEAK : THINK); continue; }      // somebody taps on the phone while Rowlet talks
+      if (std::shared_ptr<Wish> *p; t.sent && !t.wish && xQueuePeek(wishes_, &p, 0) == pdTRUE && (*p)->cmd != "say" && (*p)->cmd != "tell" && (*p)->cmd != "talk") { xQueueReceive(wishes_, &p, 0); auto w = *p; delete p; w->hush = false; wish_(*w); w->done = true; if (!t.weak) mood_(t.sound ? SPEAK : THINK); continue; }      // somebody taps on the phone while Rowlet talks
       if (chat_ && t.sound && !t.silent && sound_.speaking() && sound_.ears.interrupts && cuts_ < 2) { cuts_ = now_ms() - t.t_sound < 1500 ? cuts_ + 1 : 0; log_("interrupted: %.0f dB over %.0f%s", sound_.ears.level, sound_.ears.rest, cuts_ == 2 ? ". Two times right at the beginning: perhaps it hears itself. In this talk it speaks to the end now" : ""); sound_.hush(); e = {AGAIN, sound_.heard - 8000}; again = true; break; }   // in a real talk it stops when somebody starts to speak
       // nothing seemed to come after the name, but now somebody goes on speaking: then all of it is the wish. The sound is still there, so nothing is lost
-      if (t.tail && !t.t_action && !t.done && !sound_.making_sound() && now_ms() - t.t_over < 3500) { if (!sound_.ears.speaking()) goes_on = 0; else if (!goes_on) goes_on = now_ms() | 1; if (goes_on && now_ms() - goes_on > 110) { sound_.hush(); log_("somebody goes on speaking"); line_.close(); ready_ = false; e.last = 2; again = true; break; } }
+      if (t.tail && !t.weak && !t.t_action && !t.done && !sound_.making_sound() && now_ms() - t.t_over < 3500) { if (!sound_.ears.speaking()) goes_on = 0; else if (!goes_on) goes_on = now_ms() | 1; if (goes_on && now_ms() - goes_on > 110) { sound_.hush(); log_("somebody goes on speaking"); line_.close(); ready_ = false; e.last = 2; again = true; break; } }
       // is the sentence over?
       if (!t.over && !listen_start_) {
         const int v = verdict_; if (v == Sentence::DONE) { t.over = true; t.end = over_at_; end_pos_ = t.end; t.t_over = now_ms(); phase_ = WAITING; mood_(THINK); log_("sentence over, %d numbers not sent yet", (int) (t.end - t.pos)); }
@@ -198,15 +199,16 @@ void Rowlet::converse_(Event e) {
         }
       }
       // the line to Google
-      if (!ready_ && !connect_(t)) { if (t.over || !online_) { if (!pet_failed_shown_()) feel_(CONFUSED, 3000); signal(sound_, 'f'); return; } vTaskDelay(pdMS_TO_TICKS(300)); if (++t.tries > 4) { signal(sound_, 'f'); return; } continue; }
+      if (!ready_ && !connect_(t)) { if (t.weak) { weak_turn_ = false; return; } if (t.over || !online_) { if (!pet_failed_shown_()) feel_(CONFUSED, 3000); signal(sound_, 'f'); return; } vTaskDelay(pdMS_TO_TICKS(300)); if (++t.tries > 4) { signal(sound_, 'f'); return; } continue; }
       if (!t.t_ready) t.t_ready = now_ms();
       if (!t.text.empty()) { line_.say("{\"realtimeInput\":{\"text\":" + Json::quote(t.text) + "}}"); t.t_sent = now_ms(); t.text.clear(); phase_ = WAITING; mood_(THINK); }
       if (!t.sent && !send_audio_(t)) { ready_ = false; continue; }
       // what comes back
       line_.calm = sound_.waiting_ms() > 4000 ? 25 : 0; const int r = line_.hear(t.sent ? 20 : 4);
-      if (r > 0) { const int m = message_(t); if (m < 0) { sound_.hush(); if (!t.called || (t.tail && !name_in(t.heard))) return; e = {BUTTON, sound_.heard}; again = true; break; } }      // only the name was meant: it shows that it listens
+      if (r > 0) { const int m = message_(t); if (m < 0) { if (t.weak) { weak_turn_ = false; line_.close(); ready_ = false; return; } sound_.hush(); if (!t.called || (t.tail && !name_in(t.heard))) return; e = {BUTTON, sound_.heard}; again = true; break; } }      // only the name was meant: it shows that it listens
       if (r < 0) {
         ready_ = false; log_("line closed: %d %s", line_.code, line_.why.c_str());
+        if (t.weak) { weak_turn_ = false; return; }
         if (t.sound || t.done) { t.done = true; sound_.end(); } else if (++t.tries > 2 || t.what == TEXT) { feel_(CONFUSED, 3000); signal(sound_, 'f'); return; } else { if (has(line_.why, "quota")) rest_(*talk_model_, 60000); t.pos = t.from; t.started = t.sent = false; continue; }     // everything once more
       }
       if (t.sound && phase_ != ANSWERING && !t.silent) { phase_ = ANSWERING; mood_(SPEAK); }
@@ -218,11 +220,13 @@ void Rowlet::converse_(Event e) {
       }
       if (t.sound && !t.done && sound_.waiting_ms() == 0 && now_ms() - t.t_last > 6000) { log_("the answer stopped in the middle"); t.done = true; sound_.end(); }
       if (t.sent && !t.sound && !t.done && !t.wait_until && now_ms() - std::max(t.t_sent, line_.used) > (t.t_action ? 14000 : 7000)) {
-        log_("no answer (%s)", line_.left().c_str()); line_.close(); ready_ = false; if (!t.t_action && t.what != TEXT && ++t.tries < 3) { tired_(*talk_model_); t.pos = t.from; t.started = t.sent = t.began = false; continue; } feel_(CONFUSED, 3000); signal(sound_, 'f'); return;
+        log_("no answer (%s)", line_.left().c_str()); line_.close(); ready_ = false; if (t.weak) { weak_turn_ = false; return; } if (!t.t_action && t.what != TEXT && ++t.tries < 3) { tired_(*talk_model_); t.pos = t.from; t.started = t.sent = t.began = false; continue; } feel_(CONFUSED, 3000); signal(sound_, 'f'); return;
       }
       if (t.done && !sound_.speaking()) break;
     }
     if (again) continue;
+    if (t.weak) { weak_turn_ = false; line_.close(); ready_ = false; return; }
+    weak_turn_ = false;
     if (t.leave) { line_.close(); ready_ = false; }
     {
       char b[420]; snprintf(b, sizeof(b), "{\"model\":\"%s\",\"line_ready_ms\":%d,\"spoken_ms\":%d,\"sent_ms\":%d,\"action_ms\":%d,\"first_sound_ms\":%d,\"heard\":", talk_model_ ? talk_model_->id : "", (int) (t.t_ready - t.t_name), (int) (t.t_over - t.t_name), t.t_sent ? (int) (t.t_sent - t.t_over) : -1, t.t_action ? (int) (t.t_action - t.t_sent) : -1, t.t_sound ? (int) (t.t_sound - t.t_sent) : -1);
@@ -263,10 +267,10 @@ bool Rowlet::connect_(Turn &t) {
     greet_(m); const uint32_t c = now_ms(); int r = 0; while (r == 0 && now_ms() - c < 9000) r = line_.hear(100);
     if (r > 0 && Json(line_.message().p, line_.message().p + line_.message().n)["setupComplete"]) { ready_ = true; m.rest = 0; log_("line open%s: %s, secure after %u ms, ready after %u ms", ahead_ ? " for the next talk" : "", m.id, (unsigned) (b - a), (unsigned) (now_ms() - a)); return true; }
     log_("%s refused: %d %s", m.id, line_.code, line_.why.c_str()); const std::string w = line_.why; line_.close();
-    if (has(w, "API key") || has(w, "key not valid")) { note_("KEY DOES NOT WORK"); return false; } rest_(m, has(w, "quota") ? 60000 : 20000);
+    if (has(w, "API key") || has(w, "key not valid")) { if (!weak_turn_) note_("KEY DOES NOT WORK"); return false; } rest_(m, has(w, "quota") ? 60000 : 20000);
   }
   { bool any = false; for (Model &m : TALKERS) if (m.tired && (only_ < 0 || &m == &TALKERS[only_])) { m.tired = false; m.rest_until = 0; any = true; } if (any && !t.anew) { t.anew = true; log_("no model is left, so those that only did not hear it get another chance"); const bool r = connect_(t); t.anew = false; return r; } }
-  log_("all models have reached their limit"); if (ahead_) return false; mood_(LIMIT); note_("LIMIT REACHED"); vTaskDelay(pdMS_TO_TICKS(2500)); note_(""); return false;
+  log_("all models have reached their limit"); if (ahead_ || weak_turn_) return false; mood_(LIMIT); note_("LIMIT REACHED"); vTaskDelay(pdMS_TO_TICKS(2500)); note_(""); return false;
 }
 void Rowlet::tired_(Model &m) { m.tired = true; m.rest_until = (now_ms() + 60000) | 1; }
 void Rowlet::rest_(Model &m, uint32_t ms) { m.tired = false; m.rest = std::min<uint32_t>(std::max(ms, m.rest * 3), 3600000); m.rest_until = now_ms() + m.rest; if (!m.rest_until) m.rest_until = 1; log_("%s rests for %u s", m.id, (unsigned) (m.rest / 1000)); }
@@ -360,10 +364,16 @@ int Rowlet::message_(Turn &t) {
   if (tests_ && !has(std::string(b.p, std::min<size_t>(b.n, 400)), "inlineData")) { std::string s; bool gap = false; for (size_t i = 0; i < b.n && s.size() < 330; i++) { const char c = b.p[i]; if (c == ' ' || c == '\n') { gap = true; continue; } if (gap && !s.empty() && isalnum((unsigned char) s.back()) && isalnum((unsigned char) c)) s += ' '; gap = false; s += c; } log_("< %s", s.c_str()); }
   if (Json c = m["serverContent"]) {
     if (c["interrupted"].yes()) sound_.hush();
-    if (Json x = c["inputTranscription"]["text"]) t.heard += x.text(); if (t.what != TEXT && !t.before && !t.sound && foreign(t.heard)) { log_("only noise: '%s'", t.heard.c_str()); feel_(CURIOUS, 1200); line_.close(); ready_ = false; return -1; } if (Json x = c["outputTranscription"]["text"]; x && t.sent) t.said += x.text();      // before that it is still the end of an answer that was interrupted
+    if (Json x = c["inputTranscription"]["text"]) {
+      t.heard += x.text();
+      if (t.weak && name_in(t.heard)) { t.weak = false; weak_turn_ = false; if (mac_.plays && mac_.here()) { mac_.hint("~quiet"); softened_ = true; } phase_ = WAITING; mood_(THINK); feel_(NOTICE, 320); log_("weak hit confirmed: '%s'", t.heard.c_str()); }
+    }
+    if (t.what != TEXT && !t.before && !t.sound && foreign(t.heard)) { log_("only noise: '%s'", t.heard.c_str()); if (!t.weak) feel_(CURIOUS, 1200); line_.close(); ready_ = false; return -1; }
+    if (Json x = c["outputTranscription"]["text"]; x && t.sent) t.said += x.text();      // before that it is still the end of an answer that was interrupted
     if (!t.sent) return 0;                                                     // still the end of the answer before
     if (t.mute) { if (c["turnComplete"].yes()) t.done = true; return 0; }
     Json parts = c["modelTurn"]["parts"]; for (Json p = parts.first(); p; p = parts.next(p)) if (Json d = p["inlineData"]["data"]) {
+      if (t.weak) { log_("weak hit, not for me (audio): '%s'", t.heard.c_str()); line_.close(); ready_ = false; return -1; }
       if (t.hush) { t.fresh = true; t.wait_until = 0; if (!t.sound) { t.sound = true; t.t_sound = now_ms(); } continue; }      // the answer goes to the phone as text, nobody has to hear it in the room
       t.fresh = true; t.wait_until = 0; if (!t.sound) {
         if (t.what == NAME && (only_a_song_(t) || !named_(t.heard, t.before > 0))) { log_("not for me: '%s'", t.heard.c_str()); feel_(CURIOUS, 1500); line_.close(); ready_ = false; return -1; }
@@ -373,9 +383,16 @@ int Rowlet::message_(Turn &t) {
       int16_t x[256]; int k = 0; uint8_t lo = 0; bool odd = false; auto out = [&] { t.numbers += k; for (int a = 0; a < k;) { const size_t q = sound_.say(x + a, k - a); a += q; if (!q) vTaskDelay(pdMS_TO_TICKS(20)); } k = 0; };
       from_base64(d.p + 1, d.e - 1, [&](uint8_t v) { if (!odd) lo = v; else { x[k++] = (int16_t) (lo | v << 8); if (k == 256) out(); } odd = !odd; }); out();
     }
-    if (c["turnComplete"].yes()) { if (t.more && !t.fresh) { t.more = false; t.wait_until = now_ms() + 3500; } else { t.done = true; sound_.end(); } }
+    if (c["turnComplete"].yes()) {
+      if (t.weak) { log_("weak hit, not for me (done): '%s'", t.heard.c_str()); line_.close(); ready_ = false; return -1; }
+      if (t.more && !t.fresh) { t.more = false; t.wait_until = now_ms() + 3500; } else { t.done = true; sound_.end(); }
+    }
   }
   if (Json c = m["toolCall"]["functionCalls"]) {
+    if (t.weak) {
+      if (name_in(t.heard)) { t.weak = false; weak_turn_ = false; if (mac_.plays && mac_.here()) { mac_.hint("~quiet"); softened_ = true; } phase_ = WAITING; mood_(THINK); feel_(NOTICE, 320); log_("weak hit confirmed (action): '%s'", t.heard.c_str()); }
+      else { log_("weak hit, not for me (action): '%s'", t.heard.c_str()); line_.close(); ready_ = false; return -1; }
+    }
     if (only_a_song_(t)) { log_("not for me, only a song: '%s'", t.heard.c_str()); line_.close(); ready_ = false; return -1; }
     std::string a; bool quiet = false; if (!t.t_action) t.t_action = now_ms();
     for (Json f = c.first(); f; f = c.next(f)) {

@@ -13,10 +13,9 @@ Measured in December 2026 on the finished device, if nothing else is said. **Wha
 | "Lexa" first, a real voice | from 1 m, the usual place, the far corner, softly, with the fan on | **61 of 61** |
 | Time until it knows | after the end of the word | 0.05 s |
 | "Lexa" last, after a short pause | computer voices with the noise of the room | about 90 % |
-| "Lexa" last, no pause | computer voices: quiet, fan, music | 81, 71, 54 of 100 |
-| "Lexa" last, no pause, a real voice | 25 recordings played into the device, in a loud room | heard: 14 of 25. It starts to listen: **8 of 25**. At first it was [0 of 25](14-lessons.md#an-ear-that-was-never-switched-on) |
-| the same 25 recordings | on a computer: today's network, the next one | heard: 19 and 23 of 25 |
-| Wrong alarms, people talk without a break | first network, second network | 4 and 0.7 an hour. It stays silent then |
+| "Lexa" last, no pause, a real voice | 25 recordings played into the device: quiet room, fan, loud music | **20 of 25**: 15 of 15, 5 of 5, 0 of 5. At first it was [0 of 25](14-lessons.md#an-ear-that-was-never-switched-on) |
+| "Lexa" last, no pause | computer voices, on a computer with a softer limit: quiet, fan, music | 91, 76, 75 of 100 |
+| Wrong alarms, people talk without a break | first network, second network | 4 and about 5 an hour. It stays silent then |
 | Whole sentences, word by word | next to a loud ceiling fan | 6 of 8 |
 | The ready-made name "Hey Jarvis", which came first | as delivered, then adjusted | 7 of 22, then 21 of 22 |
 
@@ -60,7 +59,7 @@ Eight situations, for example "music plays on the soundbar". Then a short senten
 | | |
 |---|---|
 | Program | 1.66 MB of 16 MB |
-| Work for the sound | 1.6 ms of every 10 ms |
+| Work for the sound | 1.9 ms of every 10 ms |
 | Fast memory that stays free | about 100 kB |
 | Wi-Fi in its place | −34 to −46 dBm |
 | Packets between Mac and Rowlet | 100 of 100 arrived, 11 ms |
