@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_th_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <!-- Row 1: Power | Vol- | BIG % | Vol+ | Mute -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/w_th_power"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/widget_btn_bg"
+            android:contentDescription="Theatre Power"
+            android:padding="13dp"
+            android:src="@drawable/ic_w_power" />
+
+        <ImageView
+            android:id="@+id/w_th_minus"
+            android:layout_width="48dp"
+            android:layout_height="52dp"
+            android:background="@drawable/widget_btn_bg"
+            android:contentDescription="Volume down"
+            android:padding="12dp"
+            android:src="@drawable/ic_w_minus" />
+
+        <TextView
+            android:id="@+id/w_th_vol"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="30%"
+            android:textColor="@color/w_text_primary"
+            android:textSize="38sp"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/w_th_plus"
+            android:layout_width="48dp"
+            android:layout_height="52dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/widget_btn_bg"
+            android:contentDescription="Volume up"
+            android:padding="12dp"
+            android:src="@drawable/ic_w_plus" />
+
+        <ImageView
+            android:id="@+id/w_th_mute"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:background="@drawable/widget_btn_bg"
+            android:contentDescription="Mute"
+            android:padding="13dp"
+            android:src="@drawable/ic_w_vol_on" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/w_offline_line"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:text="Not reachable"
+        android:textColor="@color/w_err_text"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
+    <!-- Row 2: TV | Music | Movie | Input -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/w_th_src_tv"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:text="TV"
+            android:textColor="@color/w_text_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/w_th_src_music"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:text="Music"
+            android:textColor="@color/w_text_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/w_th_src_movie"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:text="Movie"
+            android:textColor="@color/w_text_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/w_th_src_input"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:text="Input"
+            android:textColor="@color/w_text_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>

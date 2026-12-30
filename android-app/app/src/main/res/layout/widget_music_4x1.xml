@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_music_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="12dp">
+
+    <TextView
+        android:id="@+id/w_music_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="8dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="Nothing playing"
+        android:textColor="@color/w_text_primary"
+        android:textSize="18sp"
+        android:textStyle="bold" />
+
+    <ImageView
+        android:id="@+id/w_music_prev"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginEnd="6dp"
+        android:background="@drawable/widget_btn_bg"
+        android:contentDescription="Previous track"
+        android:padding="12dp"
+        android:src="@drawable/ic_w_prev" />
+
+    <ImageView
+        android:id="@+id/w_music_toggle"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginEnd="6dp"
+        android:background="@drawable/widget_btn_bg"
+        android:contentDescription="Play or pause"
+        android:padding="12dp"
+        android:src="@drawable/ic_w_play" />
+
+    <ImageView
+        android:id="@+id/w_music_next"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="@drawable/widget_btn_bg"
+        android:contentDescription="Next track"
+        android:padding="12dp"
+        android:src="@drawable/ic_w_next" />
+</LinearLayout>

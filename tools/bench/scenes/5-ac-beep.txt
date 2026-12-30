@@ -1,0 +1,16 @@
+wait 5
+lg 0095
+wait 1
+beep 1
+say AC to 22
+wait 1
+idle 14
+beep 2
+say fan five and swing
+wait 1
+idle 14
+beep 0
+say dry
+wait 1
+idle 14
+state

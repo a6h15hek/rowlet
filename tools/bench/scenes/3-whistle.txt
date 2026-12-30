@@ -1,0 +1,9 @@
+wait 10
+hear sounds/whistle.pcm
+wait 2.2
+hear sounds/voice.pcm
+idle 14
+wait 14
+hear sounds/voice.pcm
+wait 4
+state

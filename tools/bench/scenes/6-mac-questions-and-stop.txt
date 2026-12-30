@@ -1,0 +1,14 @@
+wait 7
+say volume to 40
+wait 1
+idle 20
+wait 14
+say long
+wait 1
+idle 20
+wait 3
+say stop
+wait 1
+idle 20
+wait 8
+state

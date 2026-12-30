@@ -1,0 +1,9 @@
+#!/bin/sh
+# Finds the current live Node binary (never a stale Homebrew Cellar path) and starts the native messaging host.
+DIR="$(cd "$(dirname "$0")" && pwd)"
+for p in "${ROWLET_NODE:-}" /opt/homebrew/bin/node /usr/local/bin/node "$(command -v node 2>/dev/null)"; do
+  if [ -n "$p" ] && [ -x "$p" ]; then
+    exec "$p" "$DIR/native-host.mjs"
+  fi
+done
+exit 1

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Light mode defaults (API 26-30) -->
+    <color name="w_bg">#FFF5F7FB</color>
+    <color name="w_bg_stroke">#FFD5DCE8</color>
+    <color name="w_card">#FFFFFFFF</color>
+    <color name="w_btn">#FFE6ECF5</color>
+    <color name="w_btn_stroke">#FFD0D8E5</color>
+    <color name="w_text_primary">#FF0F172A</color>
+    <color name="w_text_secondary">#FF475569</color>
+    <color name="w_text_on_accent">#FFFFFFFF</color>
+
+    <!-- AC Blue -->
+    <color name="w_ac_active">#FF1D4ED8</color>
+    <color name="w_ac_container">#FFDBEAFE</color>
+    <color name="w_ac_text">#FF1E40AF</color>
+    <color name="w_ac_stroke">#FF93C5FD</color>
+
+    <!-- Theatre Amber -->
+    <color name="w_theatre_active">#FFD97706</color>
+    <color name="w_theatre_container">#FFFEF3C7</color>
+    <color name="w_theatre_text">#FF92400E</color>
+    <color name="w_theatre_stroke">#FFFCD34D</color>
+
+    <!-- Music Violet -->
+    <color name="w_music_active">#FF7C3AED</color>
+    <color name="w_music_container">#FFEDE9FE</color>
+    <color name="w_music_text">#FF5B21B6</color>
+    <color name="w_music_stroke">#FFC4B5FD</color>
+
+    <!-- Gemini / Limit & Status -->
+    <color name="w_bar_track">#FFDDE3EE</color>
+    <color name="w_bar_5h">#FF2563EB</color>
+    <color name="w_bar_wk">#FF7C3AED</color>
+    <color name="w_ok_bg">#FFDCFCE7</color>
+    <color name="w_ok_text">#FF166534</color>
+    <color name="w_rest_bg">#FFFEF3C7</color>
+    <color name="w_rest_text">#FF92400E</color>
+    <color name="w_err_bg">#FFFEE2E2</color>
+    <color name="w_err_text">#FF991B1B</color>
+    <color name="w_talk_bg">#FF1D4ED8</color>
+    <color name="w_talk_fg">#FFFFFFFF</color>
+    <color name="w_eye_color">#FF0F172A</color>
+    <color name="w_eye_offline">#FF64748B</color>
+</resources>

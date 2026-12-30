@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rowlet</string>
+    <string name="shortcut_talk">Talk to Rowlet</string>
+    <string name="shortcut_ac_off">AC off</string>
+    <string name="shortcut_all_off">Everything off</string>
+    <string name="widget_face_desc">Rowlet face, last answer, microphone, models, Mac worker and limits</string>
+    <string name="widget_remote_desc">Air conditioner, home theatre, music and timers remote</string>
+    <string name="widget_ac_desc">Air conditioner temperature, modes, fan speeds and 30 min off timer</string>
+    <string name="widget_theatre_desc">Home theatre power, volume, mute and inputs</string>
+    <string name="widget_music_desc">Music on Mac title, playback and volume</string>
+    <string name="widget_gemini_desc">Gemini 5-hour and weekly limits and talking models</string>
+    <string name="widget_timers_desc">Running timers with live countdown, +5 min, cancel and +10 min</string>
+    <string name="widget_talk_desc">Open Rowlet and listen immediately</string>
+    <string name="tile_ac_label">AC</string>
+    <string name="tile_talk_label">Talk to Rowlet</string>
+</resources>

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_th_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="12dp">
+
+    <ImageView
+        android:id="@+id/w_th_power"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginEnd="8dp"
+        android:background="@drawable/widget_btn_bg"
+        android:contentDescription="Theatre Power"
+        android:padding="12dp"
+        android:src="@drawable/ic_w_power" />
+
+    <ImageView
+        android:id="@+id/w_th_minus"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginEnd="8dp"
+        android:background="@drawable/widget_btn_bg"
+        android:contentDescription="Volume down"
+        android:padding="12dp"
+        android:src="@drawable/ic_w_minus" />
+
+    <TextView
+        android:id="@+id/w_th_vol"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:maxLines="1"
+        android:text="30%"
+        android:textColor="@color/w_text_primary"
+        android:textSize="32sp"
+        android:textStyle="bold" />
+
+    <ImageView
+        android:id="@+id/w_th_plus"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
+        android:background="@drawable/widget_btn_bg"
+        android:contentDescription="Volume up"
+        android:padding="12dp"
+        android:src="@drawable/ic_w_plus" />
+
+    <ImageView
+        android:id="@+id/w_th_mute"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="@drawable/widget_btn_bg"
+        android:contentDescription="Mute"
+        android:padding="12dp"
+        android:src="@drawable/ic_w_vol_on" />
+</LinearLayout>

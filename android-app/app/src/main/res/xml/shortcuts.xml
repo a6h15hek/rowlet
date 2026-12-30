@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="talk"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_talk">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="home.rowlet.app"
+            android:targetClass="home.rowlet.app.MainActivity">
+            <extra android:name="action" android:value="talk" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="ac_off"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_ac_off">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="home.rowlet.app"
+            android:targetClass="home.rowlet.app.MainActivity">
+            <extra android:name="action" android:value="ac_off" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="all_off"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_all_off">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="home.rowlet.app"
+            android:targetClass="home.rowlet.app.MainActivity">
+            <extra android:name="action" android:value="all_off" />
+        </intent>
+    </shortcut>
+</shortcuts>

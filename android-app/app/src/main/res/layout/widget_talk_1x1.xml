@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_talk_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_btn_talk"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="6dp">
+
+    <ImageView
+        android:id="@+id/w_talk_eyes"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:contentDescription="Rowlet eyes"
+        android:scaleType="fitCenter" />
+
+    <ImageView
+        android:id="@+id/w_talk_mic"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
+        android:layout_marginTop="4dp"
+        android:contentDescription="Talk to Rowlet"
+        android:src="@drawable/ic_w_mic"
+        android:tint="@color/w_talk_fg" />
+</LinearLayout>

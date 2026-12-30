@@ -1,0 +1,5 @@
+#!/bin/bash
+# Behaves like: open -a "Google Chrome" [ADDRESS]
+D=${ROWLET_DATA:-/tmp/rowlet-data}; T=$D/tabs.txt; echo "$(date +%T.%N | cut -c1-12) open $*" >> $D/volume.log; [ -f $T ] || echo closed > $T; if [ "$3" = "--" ]; then u="$4"; else u="$3"; fi; n=$(($(wc -l < $T)))
+if ! grep -q '^open' $T || [ $n -lt 2 ]; then printf 'open\n1¦1¦true¦false¦chrome://newtab/¦New Tab\n' > $T; n=2; [ -z "$u" ] && exit; fi
+[ -n "$u" ] && { sed -i 's/¦true¦\(true\|false\)¦/¦false¦\1¦/' $T; printf '1¦%s¦true¦false¦%s¦Opened - YouTube\n' "$n" "$u" >> $T; }; exit 0

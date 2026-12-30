@@ -1,0 +1,4 @@
+[{"heard":"Lexa, play some music on boat","tools":[["ask_mac",{"task":"play some music","speaker":"home theatre"}]],"say":1.0,"text":"OK boss, the music comes on the home theatre in a moment."},
+ {"heard":"Lexa, louder","tools":[["ask_mac",{"task":"volume up"}]],"say":1.0,"text":"Louder, boss."},
+ {"heard":"Lexa, play it on the Mac again","tools":[["ask_mac",{"task":"move the sound","speaker":"mac"}]],"say":1.0,"text":"OK boss, back to the Mac."},
+ {"heard":"Lexa, louder","tools":[["ask_mac",{"task":"volume up"}]],"say":1.0,"text":"75 percent, boss."}]

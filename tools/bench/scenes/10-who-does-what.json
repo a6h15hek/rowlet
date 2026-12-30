@@ -1,0 +1,103 @@
+[
+ {
+  "heard": "Alexa, switch on the home theater.",
+  "tools": [
+   [
+    "ask_mac",
+    {
+     "task": "switch on the home theatre"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "The home theatre is on, boss."
+ },
+ {
+  "heard": "Lexa, set it to 5 percent",
+  "tools": [
+   [
+    "set_loudness",
+    {
+     "device": "THEATRE",
+     "percent": 5
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "5 percent, boss."
+ },
+ {
+  "heard": "Lexa, louder",
+  "tools": [
+   [
+    "press_button",
+    {
+     "device": "THEATRE",
+     "button": "volume up",
+     "times": 4
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "15 percent, boss."
+ },
+ {
+  "heard": "Lexa, AC to 24",
+  "tools": [
+   [
+    "ask_mac",
+    {
+     "task": "set the AC to 24 degrees"
+    }
+   ],
+   [
+    "set_ac",
+    {
+     "temperature": 24
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "AC on, 24 degrees, boss."
+ },
+ {
+  "heard": "Lexa, close Chrome",
+  "tools": [
+   [
+    "ask_mac",
+    {
+     "task": "close Chrome"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "I close it, boss."
+ },
+ {
+  "heard": "Lexa, switch off the home theatre",
+  "tools": [
+   [
+    "ask_mac",
+    {
+     "task": "turn off the home theatre"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "The home theatre goes off, boss."
+ },
+ {
+  "heard": "Lexa, set the home theatre to 25 percent",
+  "tools": [
+   [
+    "set_loudness",
+    {
+     "device": "THEATRE",
+     "percent": 25
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "25 percent, boss."
+ }
+]

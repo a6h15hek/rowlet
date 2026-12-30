@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+# Behaves like "Rowlet --speaker": a home theatre that answers only after "power" was pressed, and some seconds later
+import sys, json, os, time
+D='/tmp/rowlet-data/'; w=sys.argv[2:]; con=os.path.exists(D+'connected')
+if w[0]=='list': print(json.dumps({'ok':True,'paired':[{'name':'boAt Rockerz 255','connected':False,'points':-17},{'name':'boAt Aavante Bar','connected':con,'points':17}],'outputs':[{'name':'MacBook Air Speakers','bluetooth':False,'now':not con}]+([{'name':'boAt Aavante Bar','bluetooth':True,'now':True}] if con else [])}))
+elif w[0]=='now': print(json.dumps({'ok':True,'name':'boAt Aavante Bar' if con else 'MacBook Air Speakers','bluetooth':con}))
+elif w[0]=='mac': (os.remove(D+'connected') if con else None); print(json.dumps({'ok':True,'name':w[1] if len(w)>1 else 'MacBook Air Speakers'}))
+else:
+    on=os.path.exists(D+'on') and time.time()-os.path.getmtime(D+'on')>4
+    if not (on or con): time.sleep(5); print(json.dumps({'ok':False,'why':'it does not answer'})); sys.exit(1)
+    time.sleep(1.5); open(D+'connected','w').close(); print(json.dumps({'ok':True,'name':'boAt Aavante Bar'}))

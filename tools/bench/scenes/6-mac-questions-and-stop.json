@@ -1,0 +1,6 @@
+[{"heard":"Lexa, set the volume of my Mac to 40","tools":[["ask_mac",{"task":"set the volume to 40 percent"}]],"say":1.0,"text":"OK boss."},
+ {"heard":"","tools":[],"say":1.5,"text":"Please look at the Mac, boss, and click Allow or Don't allow there."},
+ {"heard":"","tools":[],"say":1.0,"text":"The volume is 40 percent, boss."},
+ {"heard":"Lexa, do something long","tools":[["ask_mac",{"task":"long work"}]],"say":1.0,"text":"OK boss."},
+ {"heard":"Lexa, stop","tools":[["ask_mac",{"task":"stop"}]],"say":1.0,"text":"OK boss, I stop it."},
+ {"heard":"","tools":[],"say":1.0,"text":"It was stopped."}]

@@ -1,0 +1,38 @@
+# passwords and keys
+secrets.yaml
+.env
+secret/
+*.jks
+*.keystore
+google-services.json
+keystore.properties
+
+# built things
+.esphome/
+build/
+node_modules/
+.gradle/
+.cxx/
+local.properties
+*.apk
+__pycache__/
+.DS_Store
+
+# the bench: everything that is made there
+tools/bench/rowlet_host
+tools/bench/echo.o
+tools/bench/out/
+tools/bench/*.pem
+tools/bench/sounds/
+tools/bench/*.pcm
+tools/bench/screens.bin
+tools/bench/actions.json
+tools/timers-test/build/
+
+# recordings are somebody's voice
+*.wav
+*.raw
+*.npz
+
+# fonts that make_fonts.py loads
+firmware/fonts/*.ttf

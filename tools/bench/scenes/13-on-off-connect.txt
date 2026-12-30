@@ -1,0 +1,45 @@
+wait 6
+hear sounds/voice.pcm
+wait 0.95
+call
+wait 3
+idle 16
+wait 3
+hear sounds/voice.pcm
+wait 0.95
+call
+wait 3
+idle 16
+wait 12
+hear sounds/voice.pcm
+wait 0.95
+call
+wait 3
+idle 16
+wait 24
+hear sounds/voice.pcm
+wait 0.95
+call
+wait 3
+idle 16
+wait 14
+hear sounds/voice.pcm
+wait 0.95
+call
+wait 3
+idle 16
+wait 3
+hear sounds/voice.pcm
+wait 0.95
+call
+wait 3
+idle 16
+wait 16
+state
+wait 14
+hear sounds/voice.pcm
+wait 0.95
+call
+wait 3
+idle 16
+wait 16

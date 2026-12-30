@@ -1,0 +1,12 @@
+[{"kind":"setup","refuse":[1011,"You exceeded your current quota, please check your plan and billing details."]},
+ {"heard":"Alexa, let's talk","tools":[["talk_mode",{"on":true}]],"say":1.5,"text":"Sure, I am listening."},
+ {"heard":"How are you today my friend and","say":1.5,"text":"I am happy to talk with you."},
+ {"heard":"Bye bye.","tools":[["talk_mode",{"on":false}]],"say":1.0,"text":"Bye!"},
+ {"heard":"Alexa which AC is cheaper to run?","before":1.0,"tools":[["think_hard",{"question":"Which AC is cheaper to run?"}]],"say":2.0,"text":"The five star one."},
+ {"kind":"think","code":"503 Unavailable","wait":0.5},{"kind":"think","wait":2.0},
+ {"heard":"Alexa set a timer for 4 seconds","tools":[["set_timer",{"seconds":4,"label":"tea"}]],"after":9},
+ {"close":[1011,"Internal error encountered."]},
+ {"heard":"Alexa what is new?","tools":[["get_news",{}],["look_up",{"words":"rowlet owl"}],["get_weather",{"place":"Jaipur"}]],"say":1.0,"text":"Many things."},
+ {"heard":"Alexa remember that the plants get water on Sunday","tools":[["remember",{"note":"The plants get water on Sunday"}],["set_volume",{"change":"louder"}],["show_feeling",{"feeling":"dance"}],["set_voice",{"voice":"Puck"}]],"say":1.0,"text":"I will remember it."},
+ {"heard":"Alexa forget it","tools":[["forget",{"words":"plants"}],["forget_button",{"button":"AC 24"}],["cancel_timer",{}],["nonsense",{"a":1}]],"say":1.0,"text":"Done."},
+ {"heard":"Alexa hello","say":6.0,"text":"Hello hello hello."}]

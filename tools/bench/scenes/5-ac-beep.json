@@ -1,0 +1,5 @@
+[{"heard":"Alexa AC to 22","tools":[["set_ac",{"temperature":22}]],"say":1.0,"text":"AC on, 22 degrees."},
+ {"heard":"Alexa fan speed five and swing","tools":[["set_ac",{"fan":"5","swing_up_down":true}]],"say":1.0,"text":"Done."},
+ {"heard":"Alexa dry mode","tools":[["set_ac",{"mode":"dry"}]],"say":1.0,"text":"Dry mode."},
+ {"heard":"Alexa AC off in 3 seconds","tools":[["set_timer",{"seconds":4,"label":"AC off","device":"AC","button":"off"}]],"say":1.0,"text":"I will do it."},
+ {"heard":"Alexa AC off","tools":[["set_ac",{"power":"off"}]],"say":1.0,"text":"The AC is off."}]

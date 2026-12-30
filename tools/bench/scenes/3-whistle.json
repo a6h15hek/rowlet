@@ -1,0 +1,8 @@
+[{"heard":"Alexa, what is the weather in New Delhi today?","tools":[["get_weather",{}]],"say":3.0,"text":"It is 21 degrees and partly cloudy in New Delhi."},
+ {"heard":"Lexus set the AC to 24 degrees.","tools":[["press_button",{"button":"AC 24"}]],"say":2.0,"text":"I do not know this button yet. Shall I learn it?"},
+ {"heard":"Yes please.","tools":[["learn_button",{"device":"AC","button":"AC 24","shows":"24"}]],"say":1.5,"text":"Learned. Try it."},
+ {"heard":"Alexa set the AC to 24.","tools":[["press_button",{"button":"ac 24 degrees","times":2}]],"say":1.5,"text":"AC on, 24 degrees."},
+ {"heard":"There is, according to legend, a boiling pot of gold at one end.","say":2.0,"text":"Hmm, I am here if you need anything."},
+ {"heard":"Alexa stop.","tools":[["stop",{}]]},
+ {"heard":"Alexa tell me a story","say":7.0,"text":"Once upon a time there was a very small owl who lived on a table"},
+ {"heard":"Alexa, what is the time?","say":1.2,"text":"It is six o'clock."}]

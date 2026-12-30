@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Rowlet Music",
+  "version": "1.0.0",
+  "description": "Lets Rowlet reuse one YouTube tab for play, pause, seek, next, and search.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApSqigTmh3/JZPSPzJhWmND1HVgndDlDumFm9tqvih49fXPsU1rvfcJwZE4PG0c/8F3VKS2T4+ZjgK40Mb8YZBIWe0bVzlQWGsbJCDhZLeCG6ZpcV/wzT95x/YCC92EpZDiPVroGqe6sE3GMDjqcbWUJxu6aPeQqxb6V3nBy/8Yalk2m+7Z/WqHDNlAqm1poOyQT2fKM3SrZ/2ZopB1+sGHxE/8aKk2RyMce9QTTEolnobrZNfloFRSCTHu6le5p6oc8jYopDeOp8iocvI1tCiNRHFnq9hkX2FyzJbllhYQa40b42AvKqR3ClR+uVA5UWdP1HXclwD2mo6MW9MCIDAwIDAQAB",
+  "incognito": "not_allowed",
+  "permissions": [
+    "nativeMessaging",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://www.youtube.com/*",
+    "https://music.youtube.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://music.youtube.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

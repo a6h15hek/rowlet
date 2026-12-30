@@ -1,0 +1,61 @@
+wait 4
+# 1 the first model has reached its limit, then a real talk without the name
+hear sounds/voice.pcm
+wait 1.0
+call
+wait 7.5
+hear sounds/voice.pcm
+wait 6
+hear sounds/voice.pcm
+idle 25
+# 2 think hard, with words before it
+hear sounds/voice.pcm
+wait 0.95
+call
+idle 30
+# 3 timer that rings, stopped with the button
+hear sounds/voice.pcm
+wait 1.0
+call
+idle 20
+wait 1
+press
+wait 1
+# 4 the line breaks in the middle
+hear sounds/voice.pcm
+wait 0.9
+call
+idle 25
+# 5 notes, volume, dance, voice
+hear sounds/voice.pcm
+wait 0.9
+call
+idle 20
+# 6 forget
+hear sounds/voice.pcm
+wait 0.9
+call
+idle 20
+# 7 stopped by the button while it speaks, then a press starts a talk, nobody speaks
+hear sounds/voice.pcm
+wait 0.9
+call
+wait 4
+press
+wait 1
+press
+idle 12
+# 8 microphones off, on
+long
+wait 1
+long
+# 9 no wifi
+wifi off
+wait 1
+hear sounds/voice.pcm
+wait 0.9
+call
+idle 10
+wifi on
+wait 1
+state

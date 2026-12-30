@@ -1,0 +1,102 @@
+[
+ {
+  "heard": "Alexa, switch on the home theater.",
+  "tools": [
+   [
+    "press_button",
+    {
+     "device": "THEATRE",
+     "button": "power",
+     "wish": "on"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "The home theatre is on, boss."
+ },
+ {
+  "heard": "Alexa, it is still off. Switch it on.",
+  "tools": [
+   [
+    "press_button",
+    {
+     "device": "THEATRE",
+     "button": "power"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "I pressed it again, boss."
+ },
+ {
+  "heard": "Lexa, play some music on the home theatre",
+  "tools": [
+   [
+    "ask_mac",
+    {
+     "task": "play some music",
+     "speaker": "home theatre"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "Sure boss, in a moment."
+ },
+ {
+  "heard": "Lexa, connect the home theatre with the Mac, it is still off",
+  "tools": [
+   [
+    "ask_mac",
+    {
+     "task": "switch on the home theatre and connect it",
+     "speaker": "home theatre"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "Sure boss, in a moment."
+ },
+ {
+  "heard": "Lexa, make it 25%",
+  "tools": [
+   [
+    "set_loudness",
+    {
+     "device": "THEATRE",
+     "percent": 25
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "25 percent, boss."
+ },
+ {
+  "heard": "Lexa, switch off everything",
+  "tools": [
+   [
+    "press_button",
+    {
+     "device": "THEATRE",
+     "button": "power",
+     "wish": "off"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "Everything goes off, boss."
+ },
+ {
+  "heard": "Lexa, now connect to the home theater",
+  "tools": [
+   [
+    "ask_mac",
+    {
+     "task": "connect to the home theatre",
+     "speaker": "home theatre"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "In a moment, boss."
+ }
+]

@@ -1,0 +1,31 @@
+#!/bin/bash
+# Behaves like osascript for loudness and Chrome tabs (supports set URL, active tab focus, close tab, quit, incognito filtering).
+D=${ROWLET_DATA:-/tmp/rowlet-data}; F=$D/volume; T=$D/tabs.txt; [ -f $F ] || echo 60 > $F; s="$2"; arg="$3"; [ -f $T ] || printf 'open\n1¦1¦true¦false¦https://example.com/¦Example\n' > $T
+[ "$1" = running ] && { head -1 $T | grep -q '^open'; exit; }
+say() { echo "$(date +%T.%N | cut -c1-12) $*" >> $D/volume.log; }
+case "$s" in
+  *"repeat with w in windows"*)
+    [ -f $D/denied ] && { echo "execution error: Not authorized to send Apple events to Google Chrome. (-1743)" >&2; exit 1; }
+    grep -v '^incognito¦' $T;;
+  *"set URL of tab"*)
+    say "$s -> $arg"
+    w=$(echo "$s" | sed -n 's/.*window id \([0-9A-Za-z-]*\).*/\1/p')
+    i=$(echo "$s" | sed -n 's/.*set URL of tab \([0-9]*\).*/\1/p')
+    awk -F'¦' -v OFS='¦' -v w="$w" -v i="$i" -v u="$arg" 'NR==1{print;next}$1==w && $2==i{$5=u;$6="Loaded - YouTube"}1' $T > $T.n && mv $T.n $T;;
+  *"set active tab index"*)
+    say "$s"
+    w=$(echo "$s" | sed -n 's/.*window id \([0-9A-Za-z-]*\).*/\1/p')
+    i=$(echo "$s" | sed -n 's/.*set active tab index of window id [0-9A-Za-z-]* to \([0-9]*\).*/\1/p')
+    awk -F'¦' -v OFS='¦' -v w="$w" -v i="$i" 'NR==1{print;next}$1==w{$3=($2==i?"true":"false")}1' $T > $T.n && mv $T.n $T;;
+  *"close tab"*)
+    say "$s"
+    w=$(echo "$s" | sed -n 's/.*window id \([0-9A-Za-z-]*\).*/\1/p')
+    i=$(echo "$s" | sed -n 's/.*close tab \([0-9]*\).*/\1/p')
+    awk -F'¦' -v OFS='¦' -v w="$w" -v i="$i" 'NR==1{print;next}$1==w && $2==i{next}{if($1==w && $2>i)$2=$2-1; print}' $T > $T.n && mv $T.n $T;;
+  *"to quit"*)
+    say "$s"; echo closed > $T;;
+  *"output volume of"*)
+    cat $F;;
+  *"output muted"*)
+    n=$(echo "$s" | grep -o 'volume [0-9]*' | grep -o '[0-9]*'); [ -n "$n" ] && [ -f $D/connected ] && n=$(( ((n * 16 + 50) / 100 * 100 + 8) / 16 )); [ -n "$n" ] && echo $n > $F; say "$s -> $n";;
+esac

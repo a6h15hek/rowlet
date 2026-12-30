@@ -1,0 +1,4 @@
+[{"heard":"Alexa volume up a bit","tools":[["press_button",{"device":"theatre","button":"volume up","times":3}]],"say":1.0,"text":"Louder."},
+ {"heard":"Alexa set the theatre to twelve","tools":[["set_loudness",{"device":"THEATRE","level":5}]],"say":1.0,"text":"Five."},
+ {"heard":"Alexa AC to 24","tools":[["press_button",{"device":"AC","button":"24"}]],"say":1.0,"text":"AC on, 24 degrees."},
+ {"heard":"Alexa learn the fan remote","tools":[["learn_remote",{"device":"fan","buttons":["power","boost"]}]],"say":2.0,"text":"Hold it close to me."}]

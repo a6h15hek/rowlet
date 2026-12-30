@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="w_outer_radius">@android:dimen/system_app_widget_background_radius</dimen>
+    <dimen name="w_inner_radius">@android:dimen/system_app_widget_inner_radius</dimen>
+    <dimen name="w_chip_radius">14dp</dimen>
+</resources>

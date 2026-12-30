@@ -1,0 +1,46 @@
+wait 4
+# 1 weather: name noticed 0.55 s into the recording
+hear sounds/voice.pcm
+wait 0.95
+call
+idle 20
+# 2 button not known, question at the end, then it goes on without the name
+hear sounds/voice.pcm
+wait 1.0
+call
+wait 7
+hear sounds/voice.pcm
+wait 5.5
+remote 7
+idle 20
+# 3 now the button is known
+hear sounds/voice.pcm
+wait 1.0
+call
+idle 20
+# 4 somebody else talks
+hear sounds/voice.pcm
+wait 1.2
+call
+idle 20
+# 5 stop
+hear sounds/voice.pcm
+wait 0.9
+call
+idle 20
+# 6 story, called again in the middle
+hear sounds/voice.pcm
+wait 0.9
+call
+wait 5
+hear sounds/voice.pcm
+wait 1.0
+call
+idle 20
+# 7 only the name, then nothing
+wait 1
+hear sounds/voice.pcm
+wait 0.9
+call
+idle 12
+state

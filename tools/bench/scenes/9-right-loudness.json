@@ -1,0 +1,103 @@
+[
+ {
+  "heard": "Lexa, connect the Mac to home theater.",
+  "tools": [
+   [
+    "ask_mac",
+    {
+     "task": "move the sound",
+     "speaker": "home theatre"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "Sure boss, the sound comes on the home theatre in a moment."
+ },
+ {
+  "heard": "Alexa, set the volume for the home theater to 10%.",
+  "tools": [
+   [
+    "set_loudness",
+    {
+     "device": "THEATRE",
+     "percent": 10
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "Done boss, the home theatre is at 10 percent."
+ },
+ {
+  "heard": "Hexa, make it 40%.",
+  "tools": [],
+  "say": 1.0,
+  "text": "Done boss, home theatre volume is now at 40 percent."
+ },
+ {
+  "heard": "",
+  "tools": [
+   [
+    "set_loudness",
+    {
+     "device": "THEATRE",
+     "percent": 40
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "OK."
+ },
+ {
+  "heard": "Like to increase the Mac volume also.",
+  "tools": [
+   [
+    "ask_mac",
+    {
+     "task": "volume up"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "The Mac is at 100, boss."
+ },
+ {
+  "heard": "leçon Make the home theater volume to max and also the Mac volume to 50",
+  "tools": [
+   [
+    "set_loudness",
+    {
+     "device": "THEATRE",
+     "percent": 100
+    }
+   ],
+   [
+    "ask_mac",
+    {
+     "task": "volume 50"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "Both are done, boss."
+ },
+ {
+  "heard": "Alexa, the volume is too low.",
+  "tools": [
+   [
+    "ask_mac",
+    {
+     "task": "volume 40",
+     "speaker": "home theatre"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "The home theatre is at 40, boss."
+ },
+ {
+  "heard": "Pienso que la luna es muy bonita hoy en el mar",
+  "tools": [],
+  "say": 1.0,
+  "text": "La luna."
+ }
+]

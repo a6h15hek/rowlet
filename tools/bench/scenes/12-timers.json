@@ -1,0 +1,64 @@
+[
+ {
+  "heard": "Alexa, play good music for sleeping and stop it after 5 seconds",
+  "tools": [
+   [
+    "ask_mac",
+    {
+     "task": "play music for sleeping"
+    }
+   ],
+   [
+    "set_timer",
+    {
+     "seconds": 14,
+     "device": "Mac",
+     "button": "play / pause",
+     "label": "Sleep Music"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "Sleeping music comes, boss, and stops in five seconds."
+ },
+ {
+  "heard": "Alexa, switch on the home theater.",
+  "tools": [
+   [
+    "press_button",
+    {
+     "device": "THEATRE",
+     "button": "power",
+     "wish": "on"
+    }
+   ],
+   [
+    "set_timer",
+    {
+     "seconds": 22,
+     "device": "THEATRE",
+     "button": "power",
+     "wish": "off"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "On, boss, and off in 22 seconds."
+ },
+ {
+  "heard": "Lexa, wake me with music in 5 seconds",
+  "tools": [
+   [
+    "set_timer",
+    {
+     "seconds": 6,
+     "device": "MAC",
+     "button": "play some old songs",
+     "label": "wake up"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "I wake you, boss."
+ }
+]

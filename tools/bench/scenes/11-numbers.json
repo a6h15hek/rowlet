@@ -1,0 +1,101 @@
+[
+ {
+  "heard": "Alexa, switch on the home theater.",
+  "tools": [
+   [
+    "press_button",
+    {
+     "device": "THEATRE",
+     "button": "power",
+     "wish": "on"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "The home theatre is on, boss."
+ },
+ {
+  "heard": "Alexa, make volume 2:30.",
+  "tools": [
+   [
+    "press_button",
+    {
+     "device": "THEATRE",
+     "button": "volume down",
+     "times": 1
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "30 percent, boss."
+ },
+ {
+  "heard": "Lexa, louder by 10",
+  "tools": [
+   [
+    "press_button",
+    {
+     "device": "THEATRE",
+     "button": "volume up",
+     "times": 2
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "A bit louder, boss."
+ },
+ {
+  "heard": "Lexa, Mac volume to 45",
+  "tools": [
+   [
+    "ask_mac",
+    {
+     "task": "volume up"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "45 percent, boss."
+ },
+ {
+  "heard": "Lexa, is my Mac okay",
+  "tools": [
+   [
+    "ask_mac",
+    {
+     "task": "check everything"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "One moment, boss."
+ },
+ {
+  "heard": "Lexa, set the volume to 20%",
+  "tools": [
+   [
+    "set_volume",
+    {
+     "change": "louder"
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "20 percent, boss."
+ },
+ {
+  "heard": "Lexa, reduce it 5% more",
+  "tools": [
+   [
+    "press_button",
+    {
+     "device": "THEATRE",
+     "button": "volume down",
+     "times": 4
+    }
+   ]
+  ],
+  "say": 1.0,
+  "text": "Quieter, boss."
+ }
+]

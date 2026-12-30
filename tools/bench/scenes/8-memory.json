@@ -1,0 +1,6 @@
+[{"heard":"Lexa, play some music on my Mac","tools":[["ask_mac",{"task":"play some music"}]],"say":1.0,"text":"Sure boss, the music comes in a moment."},
+ {"heard":"Alexa, increase the volume.","tools":[["press_button",{"device":"THEATRE","button":"volume up","times":3}]],"say":1.0,"text":"The Mac is louder, 75 percent, boss."},
+ {"heard":"Alexa, set it to max.","tools":[["set_loudness",{"device":"THEATRE","percent":100}]],"say":1.0,"text":"Mac volume is 100, boss."},
+ {"heard":"Alexa, increase the volume of the home theater","tools":[["press_button",{"device":"THEATRE","button":"volume up","times":3}]],"say":1.0,"text":"The home theatre is louder, boss."},
+ {"heard":"Alexa, what is the weather in Jaipur?","tools":[["get_weather",{"place":"Jaipur"}]],"say":1.0,"text":"It is 21 degrees and sunny in Jaipur, boss."},
+ {"heard":"and tomorrow?","tools":[],"say":1.0,"text":"Tomorrow it gets 29 degrees, boss."}]

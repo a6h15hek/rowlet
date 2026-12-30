@@ -1,0 +1,113 @@
+# Rowlet with Google's Gemini, without a computer: say "Lexa" and then what you want, or whistle.
+# Board: ESP32-S3 N16R8. Wiring: docs/02-hardware.md. Build and load it: docs/04-program.md
+# The key for Gemini and the Wi-Fi password are never written here. Rowlet keeps them in its own memory.
+
+substitutions:
+  place: "New Delhi, India"           # your town, for the weather and the time
+  latitude: "28.61"
+  longitude: "77.21"
+  people: ""                          # one sentence about who lives here, for example: "The person who lives here is called Asha."
+  call_me: "boss"                     # how Rowlet calls you: "OK boss". Empty: not at all
+  tests: "true"                       # the test page on port 8080. false when everything works
+
+external_components:
+  - source: { type: local, path: components }
+
+esphome:
+  name: rowlet
+  friendly_name: Rowlet
+
+esp32:
+  variant: esp32s3
+  flash_size: 16MB
+  cpu_frequency: 240MHz
+  framework:
+    type: esp-idf
+
+psram: { mode: octal, speed: 80MHz }
+logger: { level: INFO }
+
+wifi:
+  reboot_timeout: 0s
+  power_save_mode: none
+  ap: { ssid: "Rowlet setup", password: "rowlet-setup" }     # only when it finds no Wi-Fi: join it with a phone and choose yours
+captive_portal:
+web_server: { version: 2, local: true }
+ota: [ { platform: web_server } ]
+
+time:
+  - { platform: sntp, id: clock_time, timezone: Asia/Kolkata }          # your time zone
+
+i2c: { sda: GPIO8, scl: GPIO9, frequency: 400kHz }
+
+output:
+  - { platform: ledc, id: led_red, pin: GPIO12, frequency: 1200Hz }
+  - { platform: ledc, id: led_green, pin: GPIO13, frequency: 1200Hz, max_power: 70% }
+  - { platform: ledc, id: led_blue, pin: GPIO14, frequency: 1200Hz }
+
+remote_transmitter:
+  id: ir_send
+  pin: GPIO11
+  carrier_duty_percent: 50%
+  non_blocking: false
+
+remote_receiver:
+  id: ir_receive
+  pin: { number: GPIO10, inverted: true, mode: { input: true, pullup: true } }
+  receive_symbols: 600                # AC remotes send long codes
+  filter: 100us
+  idle: 30ms                          # some AC codes have a gap of 17 to 29 ms in the middle
+  on_raw:
+    - lambda: "id(pet).infrared(x);"
+
+binary_sensor:                        # the old WPS button: short = talk or stop, long = microphones off and on
+  - platform: gpio
+    id: wps
+    pin: { number: GPIO7, mode: INPUT_PULLUP, inverted: true }
+    filters: [ { delayed_on: 20ms }, { delayed_off: 20ms } ]
+    on_click:
+      - { min_length: 30ms, max_length: 1200ms, then: [ { lambda: "id(pet).button(false);" } ] }
+      - { min_length: 1500ms, max_length: 8000ms, then: [ { lambda: "id(pet).button(true);" } ] }
+
+microphone:
+  - { platform: rowlet, id: clean }
+
+micro_wake_word:
+  id: name
+  microphone: { microphone: clean }
+  models:                             # two ears: the first knows "Lexa, ...", the second knows the name as the last word: "..., Lexa"
+    - { model: models/lexa.json, id: name_first }
+    - { model: models/lexa_last.json, id: name_last }
+  stop_after_detection: false
+  on_wake_word_detected:
+    - lambda: "id(pet).called(wake_word == \"Lexa last\");"
+
+rowlet:
+  id: pet
+  clean_microphone_id: clean
+  transmitter_id: ir_send
+  time_id: clock_time
+  mic_ws_pin: GPIO4
+  mic_sck_pin: GPIO5
+  mic_sd_pin: GPIO6
+  amp_bclk_pin: GPIO15
+  amp_lrc_pin: GPIO16
+  amp_din_pin: GPIO17
+  front_microphone: left
+  red: led_red
+  green: led_green
+  blue: led_blue
+  place: ${place}
+  latitude: ${latitude}
+  longitude: ${longitude}
+  people: ${people}
+  call_me: ${call_me}
+  theatre_start: 25                   # percent. The home theatre always starts with this loudness after it was switched on
+  tests: ${tests}
+
+interval:
+  - interval: 5s                      # starts to listen for the name, and again if it ever stopped
+    then:
+      - if:
+          condition: { not: { micro_wake_word.is_running: } }
+          then: [ micro_wake_word.start: ]

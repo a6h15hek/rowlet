@@ -1,0 +1,61 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "devices": {
+      "$deviceId": {
+        "rowlet_uid": {
+          ".read": "auth != null && (auth.uid === data.val() || auth.uid === root.child('devices').child($deviceId).child('phone_uid').val())",
+          ".write": false
+        },
+        "phone_uid": {
+          ".read": "auth != null && (auth.uid === data.val() || auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val())",
+          ".write": "auth != null && auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val()"
+        },
+        "state": {
+          ".read": "auth != null && (auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val() || auth.uid === root.child('devices').child($deviceId).child('phone_uid').val())",
+          ".write": "auth != null && auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val()"
+        },
+        "talks": {
+          ".read": "auth != null && (auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val() || auth.uid === root.child('devices').child($deviceId).child('phone_uid').val())",
+          ".write": "auth != null && auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val()",
+          "$talkId": {
+            ".validate": "newData.hasChildren(['at']) && newData.child('at').isNumber()"
+          }
+        },
+        "cmds": {
+          ".read": "auth != null && (auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val() || auth.uid === root.child('devices').child($deviceId).child('phone_uid').val())",
+          "$cmdId": {
+            ".write": "auth != null && ((auth.uid === root.child('devices').child($deviceId).child('phone_uid').val() && !data.exists()) || auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val())",
+            ".validate": "newData.val() === null || (newData.hasChildren(['id', 'cmd', 'ts', 'nonce', 'sig']) && newData.child('id').isString() && newData.child('cmd').isString() && newData.child('ts').isNumber() && newData.child('nonce').isString() && newData.child('nonce').val().length >= 16 && newData.child('sig').isString() && newData.child('sig').val().length === 64)"
+          }
+        },
+        "acks": {
+          ".read": "auth != null && (auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val() || auth.uid === root.child('devices').child($deviceId).child('phone_uid').val())",
+          "$cmdId": {
+            ".write": "auth != null && auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val()",
+            ".validate": "newData.val() === null || (newData.hasChildren(['id', 'ok', 'at']) && newData.child('id').isString() && newData.child('ok').isBoolean() && newData.child('at').isNumber())"
+          }
+        },
+        "presence": {
+          ".read": "auth != null && (auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val() || auth.uid === root.child('devices').child($deviceId).child('phone_uid').val())",
+          ".write": "auth != null && auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val()"
+        },
+        "gemini_limit": {
+          ".read": "auth != null && (auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val() || auth.uid === root.child('devices').child($deviceId).child('phone_uid').val())",
+          ".write": "auth != null && auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val()"
+        },
+        "phone_state": {
+          ".read": "auth != null && (auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val() || auth.uid === root.child('devices').child($deviceId).child('phone_uid').val())",
+          ".write": "auth != null && auth.uid === root.child('devices').child($deviceId).child('phone_uid').val()"
+        },
+        "phone_cmds": {
+          ".read": "auth != null && (auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val() || auth.uid === root.child('devices').child($deviceId).child('phone_uid').val())",
+          "$cmdId": {
+            ".write": "auth != null && (auth.uid === root.child('devices').child($deviceId).child('rowlet_uid').val() || (auth.uid === root.child('devices').child($deviceId).child('phone_uid').val() && newData.val() === null && data.exists()))"
+          }
+        }
+      }
+    }
+  }
+}
