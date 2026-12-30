@@ -16,6 +16,9 @@ external_components:
 esphome:
   name: rowlet
   friendly_name: Rowlet
+  on_boot:                            # by itself ESPHome switches on only the first network. Without this line the second ear never listens
+    - priority: -100
+      then: [ micro_wake_word.enable_model: name_last ]
 
 esp32:
   variant: esp32s3
@@ -108,6 +111,10 @@ rowlet:
 interval:
   - interval: 5s                      # starts to listen for the name, and again if it ever stopped
     then:
+      - lambda: |-                      # how many ears listen: shown on the test page. If they stand still for half a minute, Rowlet goes on with the first one alone
+          static int still = 0; const int n = id(name).is_running() ? id(name_first).is_enabled() + id(name_last).is_enabled() : 0;
+          if (n) still = 0; else if (++still == 6) id(name_last).disable();
+          id(pet).ears(n);
       - if:
           condition: { not: { micro_wake_word.is_running: } }
           then: [ micro_wake_word.start: ]

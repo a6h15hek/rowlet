@@ -63,7 +63,7 @@ With `tests: "true"` Rowlet answers on port 8080. Everybody in your home network
 | Address | What it does |
 |---|---|
 | `/log` | the notes of the last minutes: what it heard, how fast it was, what it did |
-| `/state` | everything it knows, as JSON |
+| `/state` | everything it knows, as JSON. `ears` should be 2: both networks for the name listen |
 | `/face` | a snapshot of the face, 860 bytes |
 | `/net` | how good the Wi-Fi is, and if packets got lost |
 | `/codes` | your learned remote buttons, to keep a copy or to put it back |

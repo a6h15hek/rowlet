@@ -14,7 +14,8 @@ Measured in December 2026 on the finished device, if nothing else is said. **Wha
 | Time until it knows | after the end of the word | 0.05 s |
 | "Lexa" last, after a short pause | computer voices with the noise of the room | about 90 % |
 | "Lexa" last, no pause | computer voices: quiet, fan, music | 81, 71, 54 of 100 |
-| "Lexa" last, no pause, a real voice | on the device | **0 of 25**, [being worked on](05-the-name.md#success-rate) |
+| "Lexa" last, no pause, a real voice | on the device | **0 of 25**, because the second network [was never switched on](14-lessons.md#an-ear-that-was-never-switched-on). Repaired, the new count comes next |
+| the same 25 recordings | on a computer, second network | 19 of 25 |
 | Wrong alarms, people talk without a break | first network, second network | 4 and 0.7 an hour. It stays silent then |
 | Whole sentences, word by word | next to a loud ceiling fan | 6 of 8 |
 | The ready-made name "Hey Jarvis", which came first | as delivered, then adjusted | 7 of 22, then 21 of 22 |

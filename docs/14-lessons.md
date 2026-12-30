@@ -42,7 +42,11 @@ After Chrome was closed, YouTube stood still for minutes. The reason was in the 
 
 ## Computer voices are not people
 
-The network for the name at the end of a sentence was good with computer voices and failed with a real one. Real people glue the name to the word before and say it softer. **Test early with real recordings, even if there are only 30.**
+The network for the name at the end of a sentence finds 81 of 100 computer voices, and 19 of 25 sentences of a real one. Real people glue the name to the word before and say it softer. **Test early with real recordings, even if there are only 30.**
+
+## An ear that was never switched on
+
+On a computer the second network found 19 of 25 real sentences, on the device none. So the search went through the sound, the training and all the rules. The reason was none of them: ESPHome switches on only the first wake word by itself, and every other one waits until somebody enables it. One line in [`rowlet.yaml`](../firmware/rowlet.yaml) does it. **Before you make something better, look if it runs at all.** Now the device says itself how many of its two ears listen.
 
 ## Two assistants are better than one
 

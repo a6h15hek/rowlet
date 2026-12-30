@@ -65,6 +65,7 @@ class Rowlet : public esphome::Component, public esphome::i2c::I2CDevice {
   float get_setup_priority() const override { return esphome::setup_priority::DATA; }
 
   // ---- called from the YAML file
+  void ears(int n) { if (n != ears_on_) { ears_on_ = n; log_("%d of 2 ears listen for the name", n); } }      // how many networks for the name are switched on
   void called(bool last = false);                                              // somebody said "Lexa". last: the second ear noticed it, which knows the name as the last word of a sentence
   void button(bool lng);                                                       // the old WPS button: short = talk or stop, long = microphones off and on
   void infrared(const std::vector<int32_t> &x);                                // the receiver saw a remote control
@@ -106,7 +107,7 @@ class Rowlet : public esphome::Component, public esphome::i2c::I2CDevice {
   std::vector<Button> buttons_; std::vector<Device> devices_; Home home_; Timers timers_; SoundLearner *sound_learn_ = nullptr; bool home_dirty_ = false, boot_timers_checked_ = false; uint32_t seen_beeps_ = 0, last_noise_s_ = 0, ringing_id_ = 0; std::string reconcile_note_; unsigned told_ = 0; LgAc ac_;
   std::vector<int32_t> seen_; std::atomic<uint32_t> seen_at_{0}, seen_last_{0}, sent_at_{0}; int known_ = -1; uint32_t known_at_ = 0; std::string teach_device_; std::vector<std::string> teach_names_; std::atomic<bool> learning_{false};
   QueueHandle_t sends_ = nullptr; Shot *job_ = nullptr; uint32_t job_at_ = 0; std::atomic<int> sent_{0}, aim_next_{0}, only_{-1}; int ac_shots_ = 0, ac_beeps_ = 0;      // how often the AC got a command, and how often it answered with a beep
-  std::atomic<bool> bang_{false}; float slow_level_ = 60, talk_share_ = 0; uint32_t reacted_ = 0; Feel *room_ = nullptr; uint32_t talk_until_ = 0; bool new_year_ = false, calm_ = false;     // what happens around it. room_: the beat of music, in the big memory
+  std::atomic<bool> bang_{false}; int ears_on_ = 0; float slow_level_ = 60, talk_share_ = 0; uint32_t reacted_ = 0; Feel *room_ = nullptr; uint32_t talk_until_ = 0; bool new_year_ = false, calm_ = false;     // what happens around it. room_: the beat of music, in the big memory
   uint32_t ring_since_ = 0, button_at_ = 0; std::string test_text_; int16_t *test_sound_ = nullptr;
   std::string log_text_, before_; std::string last_;                                    // for the test page
   uint32_t frames_ = 0, frame_ms_ = 0; std::atomic<uint32_t> pause_{0}; TaskHandle_t brain_task_ = nullptr, face_task_ = nullptr;

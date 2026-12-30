@@ -41,7 +41,9 @@ The scripts are in [`tools/lexa`](../tools/lexa). With them you can make a netwo
 
 With both networks together, after a short pause: about 90 of 100.
 
-**The name last without a pause, a real voice:** 0 of 25 on the device. The same recordings on a computer: 19 of 25 for the second network. What makes it hard: the word before runs straight into the name, and at the end of a sentence people say it shorter and softer. With a gap of only 0.15 s almost all are found. A new network is in training, and the difference between chip and computer is being looked into.
+**The name last without a pause, a real voice:** 0 of 25 on the device. The same recordings on a computer: 19 of 25 for the second network. What makes it hard: the word before runs straight into the name, and at the end of a sentence people say it shorter and softer. With a gap of only 0.15 s almost all are found.
+
+Why nothing on the device? [The second network was never switched on there](14-lessons.md#an-ear-that-was-never-switched-on). It is repaired in the program here. The new count on the device comes next, and a better network is in training.
 
 ## Wrong alarms
 
